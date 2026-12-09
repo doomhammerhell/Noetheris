@@ -50,6 +50,10 @@ pub struct MigrationCandidate {
     pub risk_reduction: f64,
     #[serde(default)]
     pub hybrid: bool,
+    #[serde(default)]
+    pub compliance_satisfies: bool,
+    #[serde(default)]
+    pub incompatible_with: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160,6 +164,7 @@ impl StructuralSystem {
             ));
         }
         let mut node_ids = BTreeSet::new();
+        let mut candidate_ids = BTreeSet::new();
         for node in &self.nodes {
             if node.id.trim().is_empty() {
                 return Err(NoetherisError::InvalidGraph(
@@ -181,8 +186,20 @@ impl StructuralSystem {
                 }
             }
             for candidate in &node.migration_candidates {
-                if !candidate.migration_cost.is_finite()
+                if candidate.candidate_id.trim().is_empty()
+                    || !candidate_ids.insert(candidate.candidate_id.as_str())
+                {
+                    return Err(NoetherisError::InvalidGraph(format!(
+                        "node {} has an empty or duplicate migration candidate id {}",
+                        node.id, candidate.candidate_id
+                    )));
+                }
+                if candidate.target_algorithm.trim().is_empty()
+                    || !candidate.migration_cost.is_finite()
+                    || candidate.migration_cost < 0.0
                     || !candidate.downtime.is_finite()
+                    || candidate.downtime < 0.0
+                    || !candidate.risk_reduction.is_finite()
                     || !(0.0..=1.0).contains(&candidate.risk_reduction)
                 {
                     return Err(NoetherisError::InvalidGraph(format!(
@@ -335,5 +352,22 @@ mod tests {
         };
         assert!(system.validate().is_ok());
         assert!(system.canonical_hash().unwrap().starts_with("sha256:"));
+
+        let candidate = MigrationCandidate {
+            candidate_id: "candidate-a".to_string(),
+            target_algorithm: "ML-KEM-768".to_string(),
+            migration_cost: 2.0,
+            downtime: 0.5,
+            risk_reduction: 0.8,
+            hybrid: true,
+            compliance_satisfies: true,
+            incompatible_with: vec!["legacy-rsa".to_string()],
+        };
+        system.nodes[0].migration_candidates.push(candidate);
+        assert!(system.validate().is_ok());
+
+        let encoded = serde_json::to_string(&system).unwrap();
+        let decoded: StructuralSystem = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, system);
     }
 }
