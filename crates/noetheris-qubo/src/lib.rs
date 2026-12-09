@@ -392,12 +392,7 @@ impl QuboModel {
         Ok(self
             .variables
             .iter()
-            .map(|variable| {
-                (
-                    variable.clone(),
-                    if assignment[variable] { -1 } else { 1 },
-                )
-            })
+            .map(|variable| (variable.clone(), if assignment[variable] { -1 } else { 1 }))
             .collect())
     }
 
@@ -525,10 +520,7 @@ mod tests {
             constant: 0.0,
         };
         assert!(model.assignment_to_spins(&BTreeMap::new()).is_err());
-        let unknown = BTreeMap::from([
-            ("x".to_string(), false),
-            ("extra".to_string(), true),
-        ]);
+        let unknown = BTreeMap::from([("x".to_string(), false), ("extra".to_string(), true)]);
         assert!(model.assignment_to_spins(&unknown).is_err());
     }
 
