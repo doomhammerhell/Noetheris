@@ -625,19 +625,40 @@ mod tests {
                     right: "x".to_string(),
                     coefficient: 4.0,
                 },
-                QuadraticTerm {
-                    left: "x".to_string(),
-                    right: "y".to_string(),
-                    coefficient: -5.0,
-                },
             ],
             constant: 0.25,
         };
 
         let canonical = model.canonicalized().unwrap();
         assert_eq!(canonical.linear, BTreeMap::from([("x".to_string(), 5.0)]));
-        assert!(canonical.quadratic.is_empty());
+        assert_eq!(
+            canonical.quadratic,
+            vec![QuadraticTerm {
+                left: "x".to_string(),
+                right: "y".to_string(),
+                coefficient: 5.0,
+            }]
+        );
         assert_eq!(canonical, canonical.canonicalized().unwrap());
+
+        let cancelling_pair = QuboModel {
+            variables: vec!["x".to_string(), "y".to_string()],
+            linear: BTreeMap::new(),
+            quadratic: vec![
+                QuadraticTerm {
+                    left: "x".to_string(),
+                    right: "y".to_string(),
+                    coefficient: 2.0,
+                },
+                QuadraticTerm {
+                    left: "y".to_string(),
+                    right: "x".to_string(),
+                    coefficient: -2.0,
+                },
+            ],
+            constant: 0.0,
+        };
+        assert!(cancelling_pair.canonicalized().unwrap().quadratic.is_empty());
 
         for x in [false, true] {
             for y in [false, true] {
