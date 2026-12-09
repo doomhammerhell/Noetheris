@@ -296,6 +296,15 @@ class StructuralSystem:
         node_ids = {node.node_id for node in self.nodes}
         if len(node_ids) != len(self.nodes):
             raise ValueError("structural node ids must be unique")
+        candidate_ids = [
+            candidate.candidate_id
+            for node in self.nodes
+            for candidate in node.migration_candidates
+        ]
+        if any(not candidate_id.strip() for candidate_id in candidate_ids):
+            raise ValueError("migration candidate ids must not be empty")
+        if len(set(candidate_ids)) != len(candidate_ids):
+            raise ValueError("migration candidate ids must be unique")
         edge_ids = {edge.edge_id for edge in self.edges}
         if len(edge_ids) != len(self.edges):
             raise ValueError("structural edge ids must be unique")
@@ -308,9 +317,20 @@ class StructuralSystem:
             if node.risk and (node.risk.weight < 0.0 or not _finite(node.risk.weight)):
                 raise ValueError(f"node {node.node_id} has invalid risk weight")
             for candidate in node.migration_candidates:
-                if not 0.0 <= candidate.risk_reduction <= 1.0:
+                if not candidate.target_algorithm.strip():
                     raise ValueError(
-                        f"candidate {candidate.candidate_id} has invalid risk reduction"
+                        f"candidate {candidate.candidate_id} has an empty target algorithm"
+                    )
+                if (
+                    candidate.migration_cost < 0.0
+                    or not _finite(candidate.migration_cost)
+                    or candidate.downtime < 0.0
+                    or not _finite(candidate.downtime)
+                    or not _finite(candidate.risk_reduction)
+                    or not 0.0 <= candidate.risk_reduction <= 1.0
+                ):
+                    raise ValueError(
+                        f"candidate {candidate.candidate_id} has invalid migration metrics"
                     )
         for collection in (self.constraints, self.invariants):
             for constraint in collection:

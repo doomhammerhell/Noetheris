@@ -4,6 +4,7 @@ from noetheris.qubo import (
     CompiledProblem,
     QuadraticTerm,
     QuboModel,
+    energy_breakdown,
     external_solver_replay_artifact,
     replay_external_solution,
 )
@@ -45,6 +46,22 @@ def test_qubo_to_ising_preserves_energy() -> None:
     assert any(term.operator == "Z[x] Z[y]" for term in ising.hamiltonian_terms())
 
 
+def test_qubo_validation_rejects_empty_names_and_non_finite_constant() -> None:
+    invalid_models = (
+        QuboModel(variables=[""]),
+        QuboModel(variables=["   "]),
+        QuboModel(variables=["x"], constant=float("nan")),
+        QuboModel(variables=["x"], constant=float("inf")),
+    )
+    for model in invalid_models:
+        try:
+            model.validate()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid QUBO model was accepted")
+
+
 def test_qubo_rejects_incomplete_assignment() -> None:
     model = QuboModel(variables=["x", "y"], linear={"x": 1.0})
     try:
@@ -53,6 +70,34 @@ def test_qubo_rejects_incomplete_assignment() -> None:
         assert "missing variables" in str(exc)
     else:
         raise AssertionError("incomplete assignment was accepted")
+
+
+def test_qubo_rejects_unknown_assignment_variables() -> None:
+    model = QuboModel(variables=["x"], linear={"x": 1.0})
+    try:
+        model.evaluate({"x": True, "unexpected": False})
+    except ValueError as exc:
+        assert "unknown variables" in str(exc)
+    else:
+        raise AssertionError("assignment with unknown variables was accepted")
+
+
+def test_energy_breakdown_rejects_incomplete_and_unknown_assignments() -> None:
+    model = QuboModel(variables=["x", "y"], linear={"x": 1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit", "y": "unit"},
+    )
+    for assignment in ({"x": True}, {"x": True, "y": False, "extra": True}):
+        try:
+            energy_breakdown(compiled, assignment)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid assignment domain was accepted")
 
 
 def test_canonical_qubo_preserves_energy_with_duplicate_reverse_and_self_terms() -> None:

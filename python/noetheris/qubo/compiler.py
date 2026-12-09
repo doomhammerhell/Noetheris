@@ -230,6 +230,7 @@ def evaluate_energy(compiled: CompiledProblem, assignment: Mapping[str, bool]) -
 
 
 def energy_breakdown(compiled: CompiledProblem, assignment: Mapping[str, bool]) -> EnergyBreakdown:
+    compiled.model.evaluate(assignment)
     components = [EnergyComponent("constant", compiled.model.constant)]
     for variable, coefficient in sorted(compiled.model.linear.items()):
         if assignment.get(variable, False):
