@@ -37,10 +37,7 @@ pub fn validate_certificate(
     }
 
     for term in &certificate.energy_model {
-        if !term.weight.is_finite()
-            || !term.value.is_finite()
-            || !term.contribution.is_finite()
-        {
+        if !term.weight.is_finite() || !term.value.is_finite() || !term.contribution.is_finite() {
             reasons.push(format!(
                 "energy term {} contains a non-finite numeric value",
                 term.name
@@ -139,11 +136,13 @@ mod tests {
             2.0,
             VerificationStatus::Rejected,
         );
-        certificate.violated_constraints.push(CertificateConstraint {
-            name: "validity".to_string(),
-            satisfied: false,
-            detail: "rejected".to_string(),
-        });
+        certificate
+            .violated_constraints
+            .push(CertificateConstraint {
+                name: "validity".to_string(),
+                satisfied: false,
+                detail: "rejected".to_string(),
+            });
         let validation = validate_certificate(&certificate, Some("sha256:abc")).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
     }
@@ -162,9 +161,10 @@ mod tests {
         );
         let validation = validate_certificate(&certificate, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
-        assert!(validation.reasons.iter().any(|reason| {
-            reason.contains("contains a non-finite numeric value")
-        }));
+        assert!(validation
+            .reasons
+            .iter()
+            .any(|reason| { reason.contains("contains a non-finite numeric value") }));
     }
 
     #[test]
@@ -181,11 +181,13 @@ mod tests {
         );
         let validation = validate_certificate(&certificate, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
-        assert!(validation.reasons.iter().any(|reason| {
-            reason.contains("computed contribution is not finite")
-        }));
-        assert!(validation.reasons.iter().any(|reason| {
-            reason == "total energy is not finite"
-        }));
+        assert!(validation
+            .reasons
+            .iter()
+            .any(|reason| { reason.contains("computed contribution is not finite") }));
+        assert!(validation
+            .reasons
+            .iter()
+            .any(|reason| { reason == "total energy is not finite" }));
     }
 }
