@@ -151,3 +151,83 @@ def test_certificate_external_replay_evidence_fails_closed() -> None:
     validation = validate_certificate(tampered_certificate)
     assert validation.status == "rejected"
     assert "external_replay_artifact artifact hash mismatch" in validation.reasons
+
+
+def test_certificate_rejects_non_finite_energy_term_values() -> None:
+    certificate = make_certificate(
+        problem={"kind": "non-finite-term"},
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("invalid", float("nan"), 1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
+        reproducibility_seed=1,
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert any("contains a non-finite numeric value" in reason for reason in validation.reasons)
+    assert "total energy is not finite" in validation.reasons
+
+
+def test_certificate_rejects_non_finite_totals_and_optional_metrics() -> None:
+    certificate = make_certificate(
+        problem={"kind": "non-finite-metrics"},
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("path", 1.0, 2.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
+        reproducibility_seed=1,
+    ).to_dict()
+    certificate["objective_value"] = float("nan")
+    certificate["residual_risk"] = float("inf")
+    certificate["total_energy"] = float("-inf")
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "objective value is not finite" in validation.reasons
+    assert "residual risk is not finite" in validation.reasons
+    assert "total energy is not finite" in validation.reasons
+
+
+def test_certificate_rejects_non_finite_tolerance() -> None:
+    certificate = make_certificate(
+        problem={"kind": "invalid-tolerance"},
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("path", 1.0, 2.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
+        reproducibility_seed=1,
+    )
+    validation = validate_certificate(certificate, tolerance=float("nan"))
+    assert validation.status == "rejected"
+    assert "tolerance must be finite and non-negative" in validation.reasons
+
+
+def test_certificate_rejects_non_finite_external_replay_energy() -> None:
+    problem = {"kind": "non-finite-external-replay"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash="sha256:compiled",
+        model=QuboModel(variables=["x"], linear={"x": -1.0}),
+        variable_metadata={"x": "unit"},
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay["reported_energy"] = float("nan")
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact replay energy is not finite" in validation.reasons
