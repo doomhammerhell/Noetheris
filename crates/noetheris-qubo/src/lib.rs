@@ -293,10 +293,7 @@ impl QuboModel {
         Ok(energy)
     }
 
-    pub fn energy_breakdown(
-        &self,
-        assignment: &BTreeMap<String, bool>,
-    ) -> Result<EnergyBreakdown> {
+    pub fn energy_breakdown(&self, assignment: &BTreeMap<String, bool>) -> Result<EnergyBreakdown> {
         self.validate_assignment_domain(assignment)?;
         let mut components = vec![EnergyComponent {
             name: "constant".to_string(),
@@ -327,14 +324,20 @@ impl QuboModel {
         Ok(EnergyBreakdown { total, components })
     }
 
-    fn validate_assignment_domain(
-        &self,
-        assignment: &BTreeMap<String, bool>,
-    ) -> Result<()> {
-        let expected = self.variables.iter().collect::<std::collections::BTreeSet<_>>();
+    fn validate_assignment_domain(&self, assignment: &BTreeMap<String, bool>) -> Result<()> {
+        let expected = self
+            .variables
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>();
         let provided = assignment.keys().collect::<std::collections::BTreeSet<_>>();
-        let missing = expected.difference(&provided).map(|name| name.as_str()).collect::<Vec<_>>();
-        let unknown = provided.difference(&expected).map(|name| name.as_str()).collect::<Vec<_>>();
+        let missing = expected
+            .difference(&provided)
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>();
+        let unknown = provided
+            .difference(&expected)
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>();
         if !missing.is_empty() {
             return Err(NoetherisError::InvalidQubo(format!(
                 "assignment missing variables: {}",
@@ -499,7 +502,6 @@ mod tests {
         assert_eq!(first, second);
     }
 
-
     #[test]
     fn evaluation_rejects_incomplete_assignments() {
         let model = QuboModel {
@@ -538,12 +540,12 @@ mod tests {
             quadratic: vec![],
             constant: 0.0,
         };
-        let assignment = BTreeMap::from([
-            ("x".to_string(), true),
-            ("unexpected".to_string(), false),
-        ]);
+        let assignment =
+            BTreeMap::from([("x".to_string(), true), ("unexpected".to_string(), false)]);
         let error = model.evaluate(&assignment).unwrap_err();
-        assert!(error.to_string().contains("assignment contains unknown variables"));
+        assert!(error
+            .to_string()
+            .contains("assignment contains unknown variables"));
     }
 
     #[test]
@@ -558,10 +560,7 @@ mod tests {
             }],
             constant: 0.5,
         };
-        let assignment = BTreeMap::from([
-            ("x".to_string(), true),
-            ("y".to_string(), false),
-        ]);
+        let assignment = BTreeMap::from([("x".to_string(), true), ("y".to_string(), false)]);
         let energy = model.evaluate(&assignment).unwrap();
         let breakdown = model.energy_breakdown(&assignment).unwrap();
         assert!((energy - breakdown.total).abs() < 1e-12);
