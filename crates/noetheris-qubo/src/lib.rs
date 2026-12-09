@@ -113,7 +113,7 @@ impl SimulatedAnnealingSolver {
             .iter()
             .map(|variable| (variable.clone(), rng.next_bool()))
             .collect::<BTreeMap<_, _>>();
-        let mut current = model.evaluate(&assignment);
+        let mut current = model.evaluate(&assignment)?;
         let mut best = QuboSolution {
             assignment: assignment.clone(),
             energy: current,
@@ -123,7 +123,7 @@ impl SimulatedAnnealingSolver {
             for variable in &model.variables {
                 let previous = *assignment.get(variable).unwrap_or(&false);
                 assignment.insert(variable.clone(), !previous);
-                let candidate = model.evaluate(&assignment);
+                let candidate = model.evaluate(&assignment)?;
                 let delta = candidate - current;
                 let accept = delta <= 0.0 || rng.next_unit() < (-delta / temperature).exp();
                 if accept {
@@ -277,24 +277,27 @@ impl QuboModel {
         Ok(())
     }
 
-    pub fn evaluate(&self, assignment: &BTreeMap<String, bool>) -> f64 {
+    pub fn evaluate(&self, assignment: &BTreeMap<String, bool>) -> Result<f64> {
+        self.validate_assignment_domain(assignment)?;
         let mut energy = self.constant;
         for (variable, coefficient) in &self.linear {
-            if *assignment.get(variable).unwrap_or(&false) {
+            if assignment[variable] {
                 energy += coefficient;
             }
         }
         for term in &self.quadratic {
-            if *assignment.get(&term.left).unwrap_or(&false)
-                && *assignment.get(&term.right).unwrap_or(&false)
-            {
+            if assignment[&term.left] && assignment[&term.right] {
                 energy += term.coefficient;
             }
         }
-        energy
+        Ok(energy)
     }
 
-    pub fn energy_breakdown(&self, assignment: &BTreeMap<String, bool>) -> EnergyBreakdown {
+    pub fn energy_breakdown(
+        &self,
+        assignment: &BTreeMap<String, bool>,
+    ) -> Result<EnergyBreakdown> {
+        self.validate_assignment_domain(assignment)?;
         let mut components = vec![EnergyComponent {
             name: "constant".to_string(),
             contribution: self.constant,
@@ -321,7 +324,30 @@ impl QuboModel {
             .iter()
             .map(|component| component.contribution)
             .sum();
-        EnergyBreakdown { total, components }
+        Ok(EnergyBreakdown { total, components })
+    }
+
+    fn validate_assignment_domain(
+        &self,
+        assignment: &BTreeMap<String, bool>,
+    ) -> Result<()> {
+        let expected = self.variables.iter().collect::<std::collections::BTreeSet<_>>();
+        let provided = assignment.keys().collect::<std::collections::BTreeSet<_>>();
+        let missing = expected.difference(&provided).map(|name| name.as_str()).collect::<Vec<_>>();
+        let unknown = provided.difference(&expected).map(|name| name.as_str()).collect::<Vec<_>>();
+        if !missing.is_empty() {
+            return Err(NoetherisError::InvalidQubo(format!(
+                "assignment missing variables: {}",
+                missing.join(", ")
+            )));
+        }
+        if !unknown.is_empty() {
+            return Err(NoetherisError::InvalidQubo(format!(
+                "assignment contains unknown variables: {}",
+                unknown.join(", ")
+            )));
+        }
+        Ok(())
     }
 
     pub fn to_ising(&self) -> Result<IsingModel> {
@@ -388,7 +414,7 @@ impl QuboModel {
                 .enumerate()
                 .map(|(idx, variable)| (variable.clone(), ((mask >> idx) & 1) == 1))
                 .collect::<BTreeMap<_, _>>();
-            let energy = self.evaluate(&assignment);
+            let energy = self.evaluate(&assignment)?;
             match &best {
                 Some(current) if current.energy <= energy => {}
                 _ => best = Some(QuboSolution { assignment, energy }),
@@ -447,7 +473,7 @@ mod tests {
             for y in [false, true] {
                 let assignment = BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]);
                 let spins = model.assignment_to_spins(&assignment);
-                let qubo_energy = model.evaluate(&assignment);
+                let qubo_energy = model.evaluate(&assignment).unwrap();
                 let ising_energy = ising.evaluate(&spins).unwrap();
                 assert!((qubo_energy - ising_energy).abs() < 1e-9);
             }
@@ -470,6 +496,58 @@ mod tests {
         let first = solver.solve(&model).unwrap();
         let second = solver.solve(&model).unwrap();
         assert_eq!(first, second);
+    }
+
+
+    #[test]
+    fn evaluation_rejects_incomplete_assignments() {
+        let model = QuboModel {
+            variables: vec!["x".to_string(), "y".to_string()],
+            linear: BTreeMap::from([("x".to_string(), 1.0)]),
+            quadratic: vec![],
+            constant: 0.0,
+        };
+        let assignment = BTreeMap::from([("x".to_string(), true)]);
+        let error = model.evaluate(&assignment).unwrap_err();
+        assert!(error.to_string().contains("assignment missing variables"));
+        assert!(model.energy_breakdown(&assignment).is_err());
+    }
+
+    #[test]
+    fn evaluation_rejects_unknown_assignment_variables() {
+        let model = QuboModel {
+            variables: vec!["x".to_string()],
+            linear: BTreeMap::from([("x".to_string(), 1.0)]),
+            quadratic: vec![],
+            constant: 0.0,
+        };
+        let assignment = BTreeMap::from([
+            ("x".to_string(), true),
+            ("unexpected".to_string(), false),
+        ]);
+        let error = model.evaluate(&assignment).unwrap_err();
+        assert!(error.to_string().contains("assignment contains unknown variables"));
+    }
+
+    #[test]
+    fn energy_breakdown_matches_strict_evaluation() {
+        let model = QuboModel {
+            variables: vec!["x".to_string(), "y".to_string()],
+            linear: BTreeMap::from([("x".to_string(), -2.0), ("y".to_string(), 1.0)]),
+            quadratic: vec![QuadraticTerm {
+                left: "x".to_string(),
+                right: "y".to_string(),
+                coefficient: 5.0,
+            }],
+            constant: 0.5,
+        };
+        let assignment = BTreeMap::from([
+            ("x".to_string(), true),
+            ("y".to_string(), false),
+        ]);
+        let energy = model.evaluate(&assignment).unwrap();
+        let breakdown = model.energy_breakdown(&assignment).unwrap();
+        assert!((energy - breakdown.total).abs() < 1e-12);
     }
 
     #[test]
