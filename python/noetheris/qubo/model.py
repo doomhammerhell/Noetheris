@@ -95,6 +95,10 @@ class QuboModel:
     def validate(self) -> None:
         if len(set(self.variables)) != len(self.variables):
             raise ValueError("QUBO variables must be unique")
+        if any(not variable.strip() for variable in self.variables):
+            raise ValueError("QUBO variable names must not be empty")
+        if not _finite(self.constant):
+            raise ValueError("QUBO constant is not finite")
         known = set(self.variables)
         for variable, coefficient in self.linear.items():
             if variable not in known:
