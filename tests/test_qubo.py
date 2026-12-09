@@ -46,6 +46,22 @@ def test_qubo_to_ising_preserves_energy() -> None:
     assert any(term.operator == "Z[x] Z[y]" for term in ising.hamiltonian_terms())
 
 
+def test_qubo_validation_rejects_empty_names_and_non_finite_constant() -> None:
+    invalid_models = (
+        QuboModel(variables=[""]),
+        QuboModel(variables=["   "]),
+        QuboModel(variables=["x"], constant=float("nan")),
+        QuboModel(variables=["x"], constant=float("inf")),
+    )
+    for model in invalid_models:
+        try:
+            model.validate()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid QUBO model was accepted")
+
+
 def test_qubo_rejects_incomplete_assignment() -> None:
     model = QuboModel(variables=["x", "y"], linear={"x": 1.0})
     try:
