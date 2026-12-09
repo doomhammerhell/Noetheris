@@ -515,6 +515,22 @@ mod tests {
     }
 
     #[test]
+    fn assignment_to_spins_rejects_incomplete_and_unknown_domains() {
+        let model = QuboModel {
+            variables: vec!["x".to_string()],
+            linear: BTreeMap::new(),
+            quadratic: vec![],
+            constant: 0.0,
+        };
+        assert!(model.assignment_to_spins(&BTreeMap::new()).is_err());
+        let unknown = BTreeMap::from([
+            ("x".to_string(), false),
+            ("extra".to_string(), true),
+        ]);
+        assert!(model.assignment_to_spins(&unknown).is_err());
+    }
+
+    #[test]
     fn evaluation_rejects_unknown_assignment_variables() {
         let model = QuboModel {
             variables: vec!["x".to_string()],
