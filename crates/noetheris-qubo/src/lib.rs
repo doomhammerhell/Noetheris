@@ -658,7 +658,11 @@ mod tests {
             ],
             constant: 0.0,
         };
-        assert!(cancelling_pair.canonicalized().unwrap().quadratic.is_empty());
+        assert!(cancelling_pair
+            .canonicalized()
+            .unwrap()
+            .quadratic
+            .is_empty());
 
         for x in [false, true] {
             for y in [false, true] {
