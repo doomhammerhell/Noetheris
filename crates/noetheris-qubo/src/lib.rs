@@ -381,20 +381,21 @@ impl QuboModel {
         })
     }
 
-    pub fn assignment_to_spins(&self, assignment: &BTreeMap<String, bool>) -> BTreeMap<String, i8> {
-        self.variables
+    pub fn assignment_to_spins(
+        &self,
+        assignment: &BTreeMap<String, bool>,
+    ) -> Result<BTreeMap<String, i8>> {
+        self.validate_assignment_domain(assignment)?;
+        Ok(self
+            .variables
             .iter()
             .map(|variable| {
                 (
                     variable.clone(),
-                    if *assignment.get(variable).unwrap_or(&false) {
-                        -1
-                    } else {
-                        1
-                    },
+                    if assignment[variable] { -1 } else { 1 },
                 )
             })
-            .collect()
+            .collect())
     }
 
     pub fn exhaustive_solve(&self) -> Result<QuboSolution> {
@@ -472,7 +473,7 @@ mod tests {
         for x in [false, true] {
             for y in [false, true] {
                 let assignment = BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]);
-                let spins = model.assignment_to_spins(&assignment);
+                let spins = model.assignment_to_spins(&assignment).unwrap();
                 let qubo_energy = model.evaluate(&assignment).unwrap();
                 let ising_energy = ising.evaluate(&spins).unwrap();
                 assert!((qubo_energy - ising_energy).abs() < 1e-9);
