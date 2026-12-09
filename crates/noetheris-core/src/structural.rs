@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn validates_and_hashes_structural_system() {
-        let system = StructuralSystem {
+        let mut system = StructuralSystem {
             system_id: "unit".to_string(),
             version: "0.1.0".to_string(),
             problem_type: "invariant".to_string(),
