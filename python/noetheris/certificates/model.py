@@ -4,6 +4,7 @@ from collections.abc import Mapping as RuntimeMapping
 from dataclasses import dataclass, field
 import hashlib
 import json
+import math
 from typing import Any, Mapping
 
 
@@ -254,14 +255,37 @@ def validate_certificate(
         else certificate
     )
     reasons: list[str] = []
+    if not math.isfinite(tolerance) or tolerance < 0:
+        reasons.append("tolerance must be finite and non-negative")
+        tolerance = 0.0
     if expected_problem_hash is not None and cert.problem_hash != expected_problem_hash:
         reasons.append("problem hash mismatch")
-    recomputed = sum(term.computed_contribution for term in cert.energy_model)
-    if abs(recomputed - cert.total_energy) > tolerance:
-        reasons.append("total energy mismatch")
+
+    if not math.isfinite(cert.total_energy):
+        reasons.append("total energy is not finite")
+    if cert.objective_value is not None and not math.isfinite(cert.objective_value):
+        reasons.append("objective value is not finite")
+    if cert.residual_risk is not None and not math.isfinite(cert.residual_risk):
+        reasons.append("residual risk is not finite")
+
+    recomputed_terms: list[float] = []
     for term in cert.energy_model:
-        if abs(term.computed_contribution - term.contribution) > tolerance:
+        if not math.isfinite(term.weight) or not math.isfinite(term.value):
+            reasons.append(f"energy term {term.name} contains a non-finite numeric value")
+            continue
+        computed = term.computed_contribution
+        if not math.isfinite(computed) or not math.isfinite(term.contribution):
+            reasons.append(f"energy term {term.name} contains a non-finite contribution")
+            continue
+        recomputed_terms.append(computed)
+        if abs(computed - term.contribution) > tolerance:
             reasons.append(f"energy term {term.name} contribution mismatch")
+
+    recomputed = sum(recomputed_terms)
+    if not math.isfinite(recomputed):
+        reasons.append("recomputed total energy is not finite")
+    elif math.isfinite(cert.total_energy) and abs(recomputed - cert.total_energy) > tolerance:
+        reasons.append("total energy mismatch")
     for constraint in cert.satisfied_constraints:
         if not constraint.satisfied:
             reasons.append(f"satisfied constraint {constraint.name} is marked false")
@@ -341,9 +365,13 @@ def _validate_external_replay_evidence(
         recomputed = evidence.get("recomputed_energy")
         try:
             if reported is not None and recomputed is not None:
-                if abs(float(reported) - float(recomputed)) > tolerance:
+                reported_value = float(reported)
+                recomputed_value = float(recomputed)
+                if not math.isfinite(reported_value) or not math.isfinite(recomputed_value):
+                    reasons.append(f"{key} replay energy is not finite")
+                elif abs(reported_value - recomputed_value) > tolerance:
                     reasons.append(f"{key} replay energy mismatch")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             reasons.append(f"{key} replay energy is malformed")
         artifact_hash = evidence.get("artifact_hash")
         if not isinstance(artifact_hash, str):
