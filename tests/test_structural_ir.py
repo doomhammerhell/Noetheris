@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from noetheris.ir import StructuralSystem
 from noetheris.qubo import (
     compile_invariant_search_to_qubo,
@@ -65,3 +67,101 @@ def test_simulated_annealing_is_seed_deterministic() -> None:
     first = solve_simulated_annealing(compiled, seed=99, sweeps=32)
     second = solve_simulated_annealing(compiled, seed=99, sweeps=32)
     assert first == second
+
+
+
+def _migration_ir(candidates: list[dict[str, object]]) -> dict[str, object]:
+    return {
+        "system_id": "migration-validation",
+        "problem_type": "pqc_migration",
+        "nodes": [
+            {
+                "id": "asset-a",
+                "kind": "asset",
+                "label": "Asset A",
+                "migration_candidates": candidates,
+            }
+        ],
+        "edges": [],
+    }
+
+
+def test_migration_candidate_schema_round_trips_all_fields() -> None:
+    candidate = {
+        "candidate_id": "mlkem-768",
+        "target_algorithm": "ML-KEM-768",
+        "migration_cost": 2.0,
+        "downtime": 0.5,
+        "risk_reduction": 0.8,
+        "hybrid": True,
+        "compliance_satisfies": True,
+        "incompatible_with": ["legacy-rsa", "legacy-dh"],
+    }
+    system = StructuralSystem.from_dict(_migration_ir([candidate]))
+    system.validate()
+
+    serialized = system.to_dict()
+    restored = StructuralSystem.from_dict(serialized)
+    assert restored.to_dict() == serialized
+    restored_candidate = serialized["nodes"][0]["migration_candidates"][0]
+    assert restored_candidate["compliance_satisfies"] is True
+    assert restored_candidate["incompatible_with"] == ["legacy-rsa", "legacy-dh"]
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("migration_cost", -1.0),
+        ("migration_cost", float("inf")),
+        ("downtime", -1.0),
+        ("downtime", float("nan")),
+        ("risk_reduction", float("nan")),
+        ("risk_reduction", 1.1),
+        ("target_algorithm", "   "),
+        ("candidate_id", "   "),
+    ],
+)
+def test_invalid_migration_candidate_is_rejected(
+    field: str, value: object
+) -> None:
+    candidate: dict[str, object] = {
+        "candidate_id": "candidate-a",
+        "target_algorithm": "ML-KEM-768",
+        "migration_cost": 1.0,
+        "downtime": 0.0,
+        "risk_reduction": 0.5,
+    }
+    candidate[field] = value
+    system = StructuralSystem.from_dict(_migration_ir([candidate]))
+
+    with pytest.raises(ValueError):
+        system.validate()
+
+
+def test_duplicate_migration_candidate_ids_are_rejected() -> None:
+    candidate = {
+        "candidate_id": "duplicate",
+        "target_algorithm": "ML-KEM-768",
+        "migration_cost": 1.0,
+        "downtime": 0.0,
+        "risk_reduction": 0.5,
+    }
+    system = StructuralSystem.from_dict(_migration_ir([candidate, candidate]))
+
+    with pytest.raises(ValueError, match="migration candidate ids must be unique"):
+        system.validate()
+
+
+def test_legacy_migration_candidate_defaults_are_preserved() -> None:
+    candidate = {
+        "candidate_id": "legacy",
+        "target_algorithm": "ML-KEM-768",
+        "migration_cost": 1.0,
+        "risk_reduction": 0.5,
+    }
+    system = StructuralSystem.from_dict(_migration_ir([candidate]))
+    system.validate()
+
+    serialized = system.to_dict()["nodes"][0]["migration_candidates"][0]
+    assert serialized["compliance_satisfies"] is False
+    assert serialized["incompatible_with"] == []
