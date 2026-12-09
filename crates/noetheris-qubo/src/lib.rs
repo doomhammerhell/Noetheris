@@ -1,6 +1,6 @@
 use noetheris_core::{NoetherisError, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BinaryVariable {
@@ -241,6 +241,17 @@ impl IsingModel {
 
 impl QuboModel {
     pub fn validate(&self) -> Result<()> {
+        let unique_variables = self.variables.iter().collect::<BTreeSet<_>>();
+        if unique_variables.len() != self.variables.len() {
+            return Err(NoetherisError::InvalidQubo(
+                "QUBO variables must be unique".to_string(),
+            ));
+        }
+        if !self.constant.is_finite() {
+            return Err(NoetherisError::InvalidQubo(
+                "QUBO constant is not finite".to_string(),
+            ));
+        }
         for variable in &self.variables {
             if variable.trim().is_empty() {
                 return Err(NoetherisError::InvalidQubo(
@@ -275,6 +286,59 @@ impl QuboModel {
             }
         }
         Ok(())
+    }
+
+    pub fn canonicalized(&self) -> Result<Self> {
+        self.validate()?;
+
+        let variable_order = self
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(index, variable)| (variable.as_str(), index))
+            .collect::<BTreeMap<_, _>>();
+
+        let mut linear = BTreeMap::<String, f64>::new();
+        for (variable, coefficient) in &self.linear {
+            *linear.entry(variable.clone()).or_insert(0.0) += coefficient;
+        }
+
+        let mut pair_coefficients = BTreeMap::<(usize, usize), f64>::new();
+        for term in &self.quadratic {
+            let left_index = variable_order[term.left.as_str()];
+            let right_index = variable_order[term.right.as_str()];
+            if left_index == right_index {
+                *linear.entry(term.left.clone()).or_insert(0.0) += term.coefficient;
+                continue;
+            }
+            let pair = if left_index < right_index {
+                (left_index, right_index)
+            } else {
+                (right_index, left_index)
+            };
+            *pair_coefficients.entry(pair).or_insert(0.0) += term.coefficient;
+        }
+
+        let linear = linear
+            .into_iter()
+            .filter(|(_, coefficient)| *coefficient != 0.0)
+            .collect();
+        let quadratic = pair_coefficients
+            .into_iter()
+            .filter(|(_, coefficient)| *coefficient != 0.0)
+            .map(|((left, right), coefficient)| QuadraticTerm {
+                left: self.variables[left].clone(),
+                right: self.variables[right].clone(),
+                coefficient,
+            })
+            .collect();
+
+        Ok(Self {
+            variables: self.variables.clone(),
+            linear,
+            quadratic,
+            constant: self.constant,
+        })
     }
 
     pub fn evaluate(&self, assignment: &BTreeMap<String, bool>) -> Result<f64> {
@@ -354,19 +418,19 @@ impl QuboModel {
     }
 
     pub fn to_ising(&self) -> Result<IsingModel> {
-        self.validate()?;
-        let mut fields = self
+        let canonical = self.canonicalized()?;
+        let mut fields = canonical
             .variables
             .iter()
             .map(|variable| (variable.clone(), 0.0))
             .collect::<BTreeMap<_, _>>();
-        let mut offset = self.constant;
+        let mut offset = canonical.constant;
         let mut couplings = Vec::new();
-        for (variable, coefficient) in &self.linear {
+        for (variable, coefficient) in &canonical.linear {
             offset += coefficient / 2.0;
             *fields.entry(variable.clone()).or_insert(0.0) -= coefficient / 2.0;
         }
-        for term in &self.quadratic {
+        for term in &canonical.quadratic {
             offset += term.coefficient / 4.0;
             *fields.entry(term.left.clone()).or_insert(0.0) -= term.coefficient / 4.0;
             *fields.entry(term.right.clone()).or_insert(0.0) -= term.coefficient / 4.0;
@@ -377,7 +441,7 @@ impl QuboModel {
             });
         }
         Ok(IsingModel {
-            variables: self.variables.clone(),
+            variables: canonical.variables.clone(),
             fields,
             couplings,
             offset,
@@ -538,6 +602,55 @@ mod tests {
         assert!(error
             .to_string()
             .contains("assignment contains unknown variables"));
+    }
+
+    #[test]
+    fn canonicalization_folds_self_loops_and_merges_symmetric_pairs() {
+        let model = QuboModel {
+            variables: vec!["x".to_string(), "y".to_string()],
+            linear: BTreeMap::from([("x".to_string(), 1.0)]),
+            quadratic: vec![
+                QuadraticTerm { left: "x".to_string(), right: "y".to_string(), coefficient: 2.0 },
+                QuadraticTerm { left: "y".to_string(), right: "x".to_string(), coefficient: 3.0 },
+                QuadraticTerm { left: "x".to_string(), right: "x".to_string(), coefficient: 4.0 },
+                QuadraticTerm { left: "x".to_string(), right: "y".to_string(), coefficient: -5.0 },
+            ],
+            constant: 0.25,
+        };
+
+        let canonical = model.canonicalized().unwrap();
+        assert_eq!(canonical.linear, BTreeMap::from([("x".to_string(), 5.0)]));
+        assert!(canonical.quadratic.is_empty());
+        assert_eq!(canonical, canonical.canonicalized().unwrap());
+
+        for x in [false, true] {
+            for y in [false, true] {
+                let assignment = BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]);
+                assert!((model.evaluate(&assignment).unwrap() - canonical.evaluate(&assignment).unwrap()).abs() < 1e-12);
+                let spins = model.assignment_to_spins(&assignment).unwrap();
+                let ising = model.to_ising().unwrap();
+                assert!((model.evaluate(&assignment).unwrap() - ising.evaluate(&spins).unwrap()).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn validation_rejects_duplicate_variables_and_non_finite_constant() {
+        let duplicate = QuboModel {
+            variables: vec!["x".to_string(), "x".to_string()],
+            linear: BTreeMap::new(),
+            quadratic: vec![],
+            constant: 0.0,
+        };
+        assert!(duplicate.validate().is_err());
+
+        let non_finite = QuboModel {
+            variables: vec!["x".to_string()],
+            linear: BTreeMap::new(),
+            quadratic: vec![],
+            constant: f64::NAN,
+        };
+        assert!(non_finite.validate().is_err());
     }
 
     #[test]
