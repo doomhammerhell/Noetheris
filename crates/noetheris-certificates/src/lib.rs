@@ -1,5 +1,7 @@
 use noetheris_core::{EnergyCertificate, Result, VerificationStatus};
 
+const ENERGY_TOLERANCE: f64 = 1e-9;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CertificateValidation {
     pub status: VerificationStatus,
@@ -33,21 +35,44 @@ pub fn validate_certificate(
         }
         reasons.push(format!("constraint {} is violated", constraint.name));
     }
-    let recomputed = certificate.recomputed_energy();
-    if (recomputed - certificate.total_energy).abs() > 1e-9 {
-        reasons.push("total energy does not match energy terms".to_string());
-    }
+
     for term in &certificate.energy_model {
-        if (term.weight * term.value - term.contribution).abs() > 1e-9 {
+        if !term.weight.is_finite()
+            || !term.value.is_finite()
+            || !term.contribution.is_finite()
+        {
+            reasons.push(format!(
+                "energy term {} contains a non-finite numeric value",
+                term.name
+            ));
+            continue;
+        }
+        let expected_contribution = term.weight * term.value;
+        if !expected_contribution.is_finite() {
+            reasons.push(format!(
+                "energy term {} computed contribution is not finite",
+                term.name
+            ));
+        } else if (expected_contribution - term.contribution).abs() > ENERGY_TOLERANCE {
             reasons.push(format!(
                 "energy term {} has inconsistent contribution",
                 term.name
             ));
         }
     }
+
+    let recomputed = certificate.recomputed_energy();
     if !certificate.total_energy.is_finite() {
         reasons.push("total energy is not finite".to_string());
     }
+    if !recomputed.is_finite() {
+        reasons.push("recomputed total energy is not finite".to_string());
+    } else if certificate.total_energy.is_finite()
+        && (recomputed - certificate.total_energy).abs() > ENERGY_TOLERANCE
+    {
+        reasons.push("total energy does not match energy terms".to_string());
+    }
+
     let mut status = if reasons.is_empty() {
         VerificationStatus::Verified
     } else {
@@ -57,7 +82,13 @@ pub fn validate_certificate(
         reasons.push("declared verification status is inconsistent".to_string());
         status = VerificationStatus::Rejected;
     }
-    let _ = certificate.deterministic_status(1e-9);
+    if status == VerificationStatus::Verified
+        && certificate.deterministic_status(ENERGY_TOLERANCE) != VerificationStatus::Verified
+    {
+        reasons.push("deterministic certificate checks failed".to_string());
+        status = VerificationStatus::Rejected;
+    }
+
     Ok(CertificateValidation { status, reasons })
 }
 
@@ -67,12 +98,15 @@ mod tests {
     use noetheris_core::{CertificateConstraint, EnergyTerm, VersionMetadata};
     use std::collections::BTreeMap;
 
-    #[test]
-    fn validates_correct_certificate() {
-        let certificate = EnergyCertificate {
+    fn certificate(
+        energy_model: Vec<EnergyTerm>,
+        total_energy: f64,
+        verification_status: VerificationStatus,
+    ) -> EnergyCertificate {
+        EnergyCertificate {
             problem_hash: "sha256:abc".to_string(),
             algorithm_name: "unit".to_string(),
-            energy_model: vec![EnergyTerm::new("path", 1.0, 2.0)],
+            energy_model,
             selected_variables: BTreeMap::new(),
             satisfied_constraints: vec![CertificateConstraint {
                 name: "validity".to_string(),
@@ -80,34 +114,78 @@ mod tests {
                 detail: "accepted".to_string(),
             }],
             violated_constraints: vec![],
-            total_energy: 2.0,
-            verification_status: VerificationStatus::Verified,
+            total_energy,
+            verification_status,
             reproducibility_seed: 1,
             version: VersionMetadata::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn validates_correct_certificate() {
+        let certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
         let validation = validate_certificate(&certificate, Some("sha256:abc")).unwrap();
         assert_eq!(validation.status, VerificationStatus::Verified);
     }
 
     #[test]
     fn rejects_constraint_violation() {
-        let certificate = EnergyCertificate {
-            problem_hash: "sha256:abc".to_string(),
-            algorithm_name: "unit".to_string(),
-            energy_model: vec![EnergyTerm::new("path", 1.0, 2.0)],
-            selected_variables: BTreeMap::new(),
-            satisfied_constraints: vec![],
-            violated_constraints: vec![CertificateConstraint {
-                name: "validity".to_string(),
-                satisfied: false,
-                detail: "rejected".to_string(),
-            }],
-            total_energy: 2.0,
-            verification_status: VerificationStatus::Rejected,
-            reproducibility_seed: 1,
-            version: VersionMetadata::default(),
-        };
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Rejected,
+        );
+        certificate.violated_constraints.push(CertificateConstraint {
+            name: "validity".to_string(),
+            satisfied: false,
+            detail: "rejected".to_string(),
+        });
         let validation = validate_certificate(&certificate, Some("sha256:abc")).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
+    }
+
+    #[test]
+    fn rejects_non_finite_energy_term_values() {
+        let certificate = certificate(
+            vec![EnergyTerm {
+                name: "path".to_string(),
+                weight: f64::NAN,
+                value: 1.0,
+                contribution: f64::NAN,
+            }],
+            0.0,
+            VerificationStatus::Verified,
+        );
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.iter().any(|reason| {
+            reason.contains("contains a non-finite numeric value")
+        }));
+    }
+
+    #[test]
+    fn rejects_non_finite_computed_contribution_and_total() {
+        let certificate = certificate(
+            vec![EnergyTerm {
+                name: "overflow".to_string(),
+                weight: f64::MAX,
+                value: 2.0,
+                contribution: 0.0,
+            }],
+            f64::INFINITY,
+            VerificationStatus::Verified,
+        );
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.iter().any(|reason| {
+            reason.contains("computed contribution is not finite")
+        }));
+        assert!(validation.reasons.iter().any(|reason| {
+            reason == "total energy is not finite"
+        }));
     }
 }
