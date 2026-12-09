@@ -300,7 +300,7 @@ impl QuboModel {
 
         let mut linear = BTreeMap::<String, f64>::new();
         for (variable, coefficient) in &self.linear {
-            *linear.entry(variable.clone()).or_insert(0.0) += coefficient;
+            *linear.entry(variable.clone()).or_insert(0.0) += *coefficient;
         }
 
         let mut pair_coefficients = BTreeMap::<(usize, usize), f64>::new();
@@ -610,10 +610,26 @@ mod tests {
             variables: vec!["x".to_string(), "y".to_string()],
             linear: BTreeMap::from([("x".to_string(), 1.0)]),
             quadratic: vec![
-                QuadraticTerm { left: "x".to_string(), right: "y".to_string(), coefficient: 2.0 },
-                QuadraticTerm { left: "y".to_string(), right: "x".to_string(), coefficient: 3.0 },
-                QuadraticTerm { left: "x".to_string(), right: "x".to_string(), coefficient: 4.0 },
-                QuadraticTerm { left: "x".to_string(), right: "y".to_string(), coefficient: -5.0 },
+                QuadraticTerm {
+                    left: "x".to_string(),
+                    right: "y".to_string(),
+                    coefficient: 2.0,
+                },
+                QuadraticTerm {
+                    left: "y".to_string(),
+                    right: "x".to_string(),
+                    coefficient: 3.0,
+                },
+                QuadraticTerm {
+                    left: "x".to_string(),
+                    right: "x".to_string(),
+                    coefficient: 4.0,
+                },
+                QuadraticTerm {
+                    left: "x".to_string(),
+                    right: "y".to_string(),
+                    coefficient: -5.0,
+                },
             ],
             constant: 0.25,
         };
@@ -626,10 +642,18 @@ mod tests {
         for x in [false, true] {
             for y in [false, true] {
                 let assignment = BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]);
-                assert!((model.evaluate(&assignment).unwrap() - canonical.evaluate(&assignment).unwrap()).abs() < 1e-12);
+                assert!(
+                    (model.evaluate(&assignment).unwrap()
+                        - canonical.evaluate(&assignment).unwrap())
+                    .abs()
+                        < 1e-12
+                );
                 let spins = model.assignment_to_spins(&assignment).unwrap();
                 let ising = model.to_ising().unwrap();
-                assert!((model.evaluate(&assignment).unwrap() - ising.evaluate(&spins).unwrap()).abs() < 1e-12);
+                assert!(
+                    (model.evaluate(&assignment).unwrap() - ising.evaluate(&spins).unwrap()).abs()
+                        < 1e-12
+                );
             }
         }
     }
