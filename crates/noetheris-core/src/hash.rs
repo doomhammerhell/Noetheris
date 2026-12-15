@@ -143,5 +143,9 @@ mod tests {
             canonical_json(&exactly_representable_float).unwrap(),
             b"9007199254740992"
         );
+
+        let mut non_string_keys = BTreeMap::new();
+        non_string_keys.insert(1_i32, "value");
+        assert!(canonical_json(&non_string_keys).is_err());
     }
 }
