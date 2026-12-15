@@ -58,6 +58,96 @@ class CertificateConstraint:
         return {"name": self.name, "satisfied": self.satisfied, "detail": self.detail}
 
 
+def _require_object(value: Any, context: str) -> RuntimeMapping:
+    if not isinstance(value, RuntimeMapping):
+        raise TypeError(f"{context} must be a JSON object")
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(f"{context} object keys must be strings")
+    return value
+
+
+def _reject_unknown_fields(
+    value: RuntimeMapping,
+    allowed: set[str],
+    context: str,
+) -> None:
+    unknown = set(value) - allowed
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ValueError(f"{context} contains unknown fields: {names}")
+
+
+def _require_string(value: Any, context: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{context} must be a string")
+    return value
+
+
+def _require_number(value: Any, context: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{context} must be a JSON number")
+    return float(value)
+
+
+def _require_boolean(value: Any, context: str) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{context} must be a boolean")
+    return value
+
+
+def _require_array(value: Any, context: str) -> list[Any] | tuple[Any, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{context} must be a JSON array")
+    return value
+
+
+def _optional_string(value: Any, context: str) -> str | None:
+    if value is None:
+        return None
+    return _require_string(value, context)
+
+
+def _optional_number(value: Any, context: str) -> float | None:
+    if value is None:
+        return None
+    return _require_number(value, context)
+
+
+def _parse_energy_term(value: Any) -> EnergyTerm:
+    term = _require_object(value, "energy term")
+    _reject_unknown_fields(term, {"name", "weight", "value", "contribution"}, "energy term")
+    required = {"name", "weight", "value", "contribution"}
+    missing = required - set(term)
+    if missing:
+        raise ValueError(f"energy term is missing fields: {', '.join(sorted(missing))}")
+    return EnergyTerm(
+        name=_require_string(term["name"], "energy term name"),
+        weight=_require_number(term["weight"], "energy term weight"),
+        value=_require_number(term["value"], "energy term value"),
+        declared_contribution=_require_number(
+            term["contribution"], "energy term contribution"
+        ),
+    )
+
+
+def _parse_constraint(value: Any) -> CertificateConstraint:
+    constraint = _require_object(value, "certificate constraint")
+    _reject_unknown_fields(
+        constraint, {"name", "satisfied", "detail"}, "certificate constraint"
+    )
+    required = {"name", "satisfied", "detail"}
+    missing = required - set(constraint)
+    if missing:
+        raise ValueError(
+            f"certificate constraint is missing fields: {', '.join(sorted(missing))}"
+        )
+    return CertificateConstraint(
+        name=_require_string(constraint["name"], "constraint name"),
+        satisfied=_require_boolean(constraint["satisfied"], "constraint satisfied"),
+        detail=_require_string(constraint["detail"], "constraint detail"),
+    )
+
+
 @dataclass(frozen=True)
 class ValidationResult:
     status: str
@@ -127,76 +217,161 @@ class EnergyCertificate:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "EnergyCertificate":
+        data = _require_object(value, "energy certificate")
+        allowed_fields = {
+            "certificate_version",
+            "repository_version",
+            "problem_type",
+            "problem_hash",
+            "algorithm_name",
+            "energy_model",
+            "selected_variables",
+            "witness_assignment",
+            "satisfied_constraints",
+            "violated_constraints",
+            "total_energy",
+            "objective_value",
+            "energy_breakdown",
+            "input_file_hash",
+            "compiled_model_hash",
+            "residual_risk",
+            "proof_obligations",
+            "verification_status",
+            "reproducibility_seed",
+            "timestamp_strategy",
+            "reproducibility_metadata",
+            "version",
+        }
+        _reject_unknown_fields(data, allowed_fields, "energy certificate")
+        required_fields = {
+            "problem_hash",
+            "algorithm_name",
+            "energy_model",
+            "selected_variables",
+            "satisfied_constraints",
+            "violated_constraints",
+            "total_energy",
+            "verification_status",
+            "reproducibility_seed",
+            "version",
+        }
+        missing = required_fields - set(data)
+        if missing:
+            raise ValueError(
+                f"energy certificate is missing fields: {', '.join(sorted(missing))}"
+            )
+
+        selected_variables = _require_object(
+            data["selected_variables"], "selected_variables"
+        )
+        if any(not isinstance(enabled, bool) for enabled in selected_variables.values()):
+            raise TypeError("selected_variables values must be booleans")
+
+        witness_assignment = _require_object(
+            data.get("witness_assignment", {}), "witness_assignment"
+        )
+        energy_breakdown = _require_object(
+            data.get("energy_breakdown", {}), "energy_breakdown"
+        )
+        reproducibility_metadata = _require_object(
+            data.get("reproducibility_metadata", {}), "reproducibility_metadata"
+        )
+        if any(not isinstance(item, str) for item in reproducibility_metadata.values()):
+            raise TypeError("reproducibility_metadata values must be strings")
+
+        proof_obligations = tuple(
+            _require_string(item, "proof obligation")
+            for item in _require_array(data.get("proof_obligations", []), "proof_obligations")
+        )
+
+        version = _require_object(data["version"], "version metadata")
+        _reject_unknown_fields(version, {"project", "version", "schema"}, "version metadata")
+        version_required = {"project", "version", "schema"}
+        version_missing = version_required - set(version)
+        if version_missing:
+            raise ValueError(
+                f"version metadata is missing fields: {', '.join(sorted(version_missing))}"
+            )
+        version_data = {
+            key: _require_string(version[key], f"version.{key}")
+            for key in ("project", "version", "schema")
+        }
+        if version_data["schema"] != "energy-certificate-v1":
+            raise ValueError("unsupported version.schema")
+
+        seed = data["reproducibility_seed"]
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise TypeError("reproducibility_seed must be an integer")
+        if seed < 0 or seed > 9007199254740991:
+            raise ValueError("reproducibility_seed exceeds the JCS safe integer range")
+
+        verification_status = _require_string(
+            data["verification_status"], "verification_status"
+        )
+        if verification_status not in {"verified", "rejected"}:
+            raise ValueError("verification_status must be 'verified' or 'rejected'")
+
+        certificate_version = _require_string(
+            data.get("certificate_version", "energy-certificate-v1"),
+            "certificate_version",
+        )
+        if certificate_version != "energy-certificate-v1":
+            raise ValueError("unsupported certificate_version")
+        timestamp_strategy = _require_string(
+            data.get("timestamp_strategy", "deterministic-no-wall-clock"),
+            "timestamp_strategy",
+        )
+        if timestamp_strategy != "deterministic-no-wall-clock":
+            raise ValueError("unsupported timestamp_strategy")
+
         return cls(
-            certificate_version=str(value.get("certificate_version", "energy-certificate-v1")),
-            repository_version=str(value.get("repository_version", "0.1.0")),
-            problem_type=str(value.get("problem_type", "structural_optimization")),
-            problem_hash=str(value["problem_hash"]),
-            algorithm_name=str(value["algorithm_name"]),
+            certificate_version=certificate_version,
+            repository_version=_require_string(
+                data.get("repository_version", "0.1.0"), "repository_version"
+            ),
+            problem_type=_require_string(
+                data.get("problem_type", "structural_optimization"), "problem_type"
+            ),
+            problem_hash=_require_string(data["problem_hash"], "problem_hash"),
+            algorithm_name=_require_string(data["algorithm_name"], "algorithm_name"),
             energy_model=tuple(
-                EnergyTerm(
-                    name=str(term["name"]),
-                    weight=float(term["weight"]),
-                    value=float(term["value"]),
-                    declared_contribution=(
-                        float(term["contribution"])
-                        if "contribution" in term
-                        else None
-                    ),
-                )
-                for term in value["energy_model"]
+                _parse_energy_term(item)
+                for item in _require_array(data["energy_model"], "energy_model")
             ),
             selected_variables={
-                str(name): bool(enabled)
-                for name, enabled in value["selected_variables"].items()
+                key: enabled for key, enabled in selected_variables.items()
             },
-            witness_assignment=dict(value.get("witness_assignment", {})),
+            witness_assignment=dict(witness_assignment),
             satisfied_constraints=tuple(
-                CertificateConstraint(
-                    name=str(item["name"]),
-                    satisfied=bool(item["satisfied"]),
-                    detail=str(item["detail"]),
+                _parse_constraint(item)
+                for item in _require_array(
+                    data["satisfied_constraints"], "satisfied_constraints"
                 )
-                for item in value.get("satisfied_constraints", ())
             ),
             violated_constraints=tuple(
-                CertificateConstraint(
-                    name=str(item["name"]),
-                    satisfied=bool(item["satisfied"]),
-                    detail=str(item["detail"]),
+                _parse_constraint(item)
+                for item in _require_array(
+                    data["violated_constraints"], "violated_constraints"
                 )
-                for item in value.get("violated_constraints", ())
             ),
-            total_energy=float(value["total_energy"]),
-            objective_value=(
-                float(value["objective_value"])
-                if value.get("objective_value") is not None
-                else None
+            total_energy=_require_number(data["total_energy"], "total_energy"),
+            objective_value=_optional_number(
+                data.get("objective_value"), "objective_value"
             ),
-            energy_breakdown=dict(value.get("energy_breakdown", {})),
-            input_file_hash=(
-                str(value["input_file_hash"]) if value.get("input_file_hash") else None
+            energy_breakdown=dict(energy_breakdown),
+            input_file_hash=_optional_string(
+                data.get("input_file_hash"), "input_file_hash"
             ),
-            compiled_model_hash=(
-                str(value["compiled_model_hash"])
-                if value.get("compiled_model_hash")
-                else None
+            compiled_model_hash=_optional_string(
+                data.get("compiled_model_hash"), "compiled_model_hash"
             ),
-            residual_risk=(
-                float(value["residual_risk"]) if value.get("residual_risk") is not None else None
-            ),
-            proof_obligations=tuple(
-                str(item) for item in value.get("proof_obligations", ())
-            ),
-            verification_status=str(value["verification_status"]),
-            reproducibility_seed=int(value["reproducibility_seed"]),
-            timestamp_strategy=str(
-                value.get("timestamp_strategy", "deterministic-no-wall-clock")
-            ),
-            reproducibility_metadata={
-                str(k): str(v) for k, v in value.get("reproducibility_metadata", {}).items()
-            },
-            version={str(k): str(v) for k, v in value["version"].items()},
+            residual_risk=_optional_number(data.get("residual_risk"), "residual_risk"),
+            proof_obligations=proof_obligations,
+            verification_status=verification_status,
+            reproducibility_seed=seed,
+            timestamp_strategy=timestamp_strategy,
+            reproducibility_metadata=dict(reproducibility_metadata),
+            version=version_data,
         )
 
     def to_json(self) -> str:
@@ -318,6 +493,19 @@ def certificate_fingerprint(certificate: EnergyCertificate | Mapping[str, Any]) 
         if not isinstance(certificate, EnergyCertificate)
         else certificate
     )
+    if cert.certificate_version != "energy-certificate-v1":
+        raise ValueError("unsupported certificate_version")
+    if cert.timestamp_strategy != "deterministic-no-wall-clock":
+        raise ValueError("unsupported timestamp_strategy")
+    if cert.version.get("schema") != "energy-certificate-v1":
+        raise ValueError("unsupported version.schema")
+    if (
+        isinstance(cert.reproducibility_seed, bool)
+        or not isinstance(cert.reproducibility_seed, int)
+        or cert.reproducibility_seed < 0
+        or cert.reproducibility_seed > 9007199254740991
+    ):
+        raise ValueError("reproducibility_seed exceeds the JCS safe integer range")
     return stable_problem_hash(cert.to_dict())
 
 

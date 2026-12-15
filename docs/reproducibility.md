@@ -22,7 +22,17 @@ Rust uses `serde_jcs`; Python uses the Trail of Bits `rfc8785` implementation. B
 
 Changing the canonicalization algorithm or the serialized schema changes fingerprints. Such a change requires a new canonicalization/schema version and an explicit migration plan. The `sha256:` prefix alone does not identify the canonicalization version.
 
-**Important schema boundary:** JCS guarantees identical bytes only when both implementations serialize the same JSON value. It does not make structurally different Rust and Python certificate schemas equivalent. Cross-language certificate fingerprint parity remains unclaimed until the certificate field sets, names, defaults, and null/omission semantics are aligned and tested against shared certificate fixtures.
+### EnergyCertificate v1 Schema
+
+The normative certificate shape is defined in [`docs/schemas/energy-certificate-v1.schema.json`](schemas/energy-certificate-v1.schema.json). Rust's `EnergyCertificate` and Python's `EnergyCertificate.from_dict` implement the same field names, JSON types, defaults, and legacy-input expansion rules.
+
+- Every field in the v1 output schema is serialized. Optional scalar fields are represented as explicit JSON `null`; empty maps and arrays remain `{}` and `[]`.
+- Missing fields introduced after the legacy Rust certificate representation are expanded to the same defaults in Rust and Python. This preserves the legacy input shape while producing the complete v1 output shape.
+- Unknown fields are rejected. The parser rejects wrong JSON types rather than silently coercing booleans, strings, and numbers.
+- `reproducibility_seed` is bounded by the JCS safe integer maximum, 2^53 - 1. Larger exact values must be represented as strings under a separately versioned schema.
+- The full and legacy fixtures in `tests/fixtures/energy_certificate_v1.json` are consumed by both language test suites. They assert byte-identical canonical JSON and identical SHA-256 fingerprints.
+
+The shared fixtures establish certificate fingerprint parity for the tested full-schema and legacy-default cases. This is an executable compatibility claim for those vectors, not a proof that arbitrary application-specific witness or energy-breakdown payloads are semantically equivalent. Those payloads must still obey the declared JSON schema.
 
 ## Deterministic Solvers
 
