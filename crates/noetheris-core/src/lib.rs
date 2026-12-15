@@ -9,7 +9,7 @@ pub use certificate::{
 };
 pub use energy::WeightedTerm;
 pub use error::{NoetherisError, Result};
-pub use hash::stable_problem_hash;
+pub use hash::{canonical_json, stable_problem_hash};
 pub use structural::{
     AdversaryAction, CanonicalHash, Constraint, ConstraintKind, CryptoAsset, DependencyGraph,
     EdgeKind, InvariantPredicate, MigrationCandidate, NodeKind, Objective, RiskAnnotation,
