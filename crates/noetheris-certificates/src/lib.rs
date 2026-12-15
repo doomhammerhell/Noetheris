@@ -200,27 +200,26 @@ fn validate_external_replay_evidence(
             reasons.push(format!("{key} contains rejection reasons"));
         }
 
-        let Some(assignment_domain) = evidence
+        if let Some(assignment_domain) = evidence
             .get("assignment_domain")
             .and_then(Value::as_object)
-        else {
-            reasons.push(format!("{key} assignment domain is malformed"));
-            continue;
-        };
-        for field in [
-            "missing_variables",
-            "unknown_variables",
-            "invalid_value_variables",
-        ] {
-            if assignment_domain.get(field).is_some_and(value_is_truthy) {
-                reasons.push(format!("{key} assignment domain has {}",
-                    match field {
+        {
+            for field in [
+                "missing_variables",
+                "unknown_variables",
+                "invalid_value_variables",
+            ] {
+                if assignment_domain.get(field).is_some_and(value_is_truthy) {
+                    let description = match field {
                         "missing_variables" => "missing variables",
                         "unknown_variables" => "unknown variables",
                         _ => "invalid values",
-                    }
-                ));
+                    };
+                    reasons.push(format!("{key} assignment domain has {description}"));
+                }
             }
+        } else {
+            reasons.push(format!("{key} assignment domain is malformed"));
         }
 
         for metadata_key in ["solver_metadata", "embedding_metadata"] {
