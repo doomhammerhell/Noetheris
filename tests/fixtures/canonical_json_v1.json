@@ -20,7 +20,7 @@
 ,
   {
     "name": "utf16_property_name_ordering",
-    "input": {"\\uE000":"private-use","\\uD7FF":"pre-surrogate","😀":"supplementary"},
+    "input": {"\uE000":"private-use","\uD7FF":"pre-surrogate","😀":"supplementary"},
     "canonical": "{\"퟿\":\"pre-surrogate\",\"😀\":\"supplementary\",\"\":\"private-use\"}",
     "sha256": "f58cd13960bb592f185502a901205c58ee917845b48070c4c226daa245947646"
   },
