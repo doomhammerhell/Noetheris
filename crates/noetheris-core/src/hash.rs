@@ -44,9 +44,10 @@ mod tests {
 
     #[test]
     fn matches_shared_rfc8785_golden_vectors() {
-        let fixtures: Vec<GoldenVector> =
-            serde_json::from_str(include_str!("../../../tests/fixtures/canonical_json_v1.json"))
-                .unwrap();
+        let fixtures: Vec<GoldenVector> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/canonical_json_v1.json"
+        ))
+        .unwrap();
 
         for fixture in fixtures {
             let canonical = canonical_json(&fixture.input).unwrap();
