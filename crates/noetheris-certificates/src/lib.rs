@@ -265,6 +265,7 @@ fn validate_external_replay_evidence(
 mod tests {
     use super::*;
     use noetheris_core::{CertificateConstraint, EnergyTerm, VersionMetadata};
+    use serde_json::{json, Value};
     use std::collections::BTreeMap;
 
     fn certificate(
@@ -368,10 +369,152 @@ mod tests {
         assert!(validation
             .reasons
             .iter()
-            .any(|reason| { reason.contains("computed contribution is not finite") }));
+            .any(|reason| { reason.contains("contains a non-finite contribution") }));
         assert!(validation
             .reasons
             .iter()
             .any(|reason| { reason == "total energy is not finite" }));
     }
+    #[test]
+    fn recomputes_total_energy_from_term_operands() {
+        let certificate = certificate(
+            vec![
+                EnergyTerm {
+                    name: "first".to_string(),
+                    weight: 1.0,
+                    value: 1.0,
+                    contribution: 1.0 + 0.75e-9,
+                },
+                EnergyTerm {
+                    name: "second".to_string(),
+                    weight: 1.0,
+                    value: 1.0,
+                    contribution: 1.0 + 0.75e-9,
+                },
+            ],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+    }
+
+    #[test]
+    fn rejects_optional_metric_and_objective_mismatches() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.objective_value = Some(3.0);
+        certificate.residual_risk = Some(f64::INFINITY);
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(&"residual risk is not finite".to_string()));
+        assert!(validation.reasons.contains(&"objective value mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_invalid_tolerance_and_timestamp_strategy() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.timestamp_strategy = "wall-clock".to_string();
+
+        let validation =
+            validate_certificate_with_tolerance(&certificate, None, f64::NAN).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation
+            .reasons
+            .contains(&"tolerance must be finite and non-negative".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"timestamp strategy is not deterministic".to_string()));
+    }
+
+    fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v1",
+            "status": "verified",
+            "energy_recomputed": true,
+            "problem_hash": certificate.problem_hash,
+            "compiled_model_hash": "sha256:compiled",
+            "assignment_domain": {
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "solver_metadata": {"solver": "local_reference"},
+            "embedding_metadata": {
+                "embedding_status": "not_requested",
+                "embedding": null
+            },
+            "reported_energy": 2.0,
+            "recomputed_energy": 2.0,
+            "rejection_reasons": []
+        });
+        let artifact_hash = stable_problem_hash(&evidence).unwrap();
+        evidence["artifact_hash"] = Value::String(artifact_hash);
+        certificate.compiled_model_hash = Some("sha256:compiled".to_string());
+        certificate
+            .energy_breakdown
+            .insert("external_replay_artifact".to_string(), evidence);
+    }
+
+    #[test]
+    fn validates_external_replay_and_rejects_tampered_artifact_hash() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+
+        let mut tampered = certificate.clone();
+        tampered.energy_breakdown["external_replay_artifact"]["artifact_hash"] =
+            json!("sha256:tampered");
+        let validation = validate_certificate(&tampered, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation
+            .reasons
+            .contains(&"external_replay_artifact artifact hash mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_external_replay_assignment_domain_and_energy_mismatch() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+        let evidence = certificate
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        evidence["assignment_domain"]["missing_variables"] = json!(["x"]);
+        evidence["reported_energy"] = json!(3.0);
+        let mut canonical_evidence = evidence.clone();
+        canonical_evidence
+            .as_object_mut()
+            .unwrap()
+            .remove("artifact_hash");
+        evidence["artifact_hash"] = json!(stable_problem_hash(&canonical_evidence).unwrap());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact assignment domain has missing variables".to_string()
+        ));
+        assert!(validation
+            .reasons
+            .contains(&"external_replay_artifact replay energy mismatch".to_string()));
+    }
+
 }
