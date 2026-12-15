@@ -2,18 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping as RuntimeMapping
 from dataclasses import dataclass, field
-import hashlib
 import json
 import math
 from typing import Any, Mapping
 
+import rfc8785
+
 
 def canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    """Return RFC 8785 canonical JSON as a Unicode string."""
+    return rfc8785.dumps(value).decode("utf-8")
 
 
 def stable_problem_hash(value: Any) -> str:
-    encoded = canonical_json(value).encode("utf-8")
+    """Hash RFC 8785 canonical UTF-8 bytes with SHA-256."""
+    import hashlib
+
+    encoded = rfc8785.dumps(value)
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
@@ -379,5 +384,10 @@ def _validate_external_replay_evidence(
             continue
         canonical = dict(evidence)
         canonical.pop("artifact_hash", None)
-        if stable_problem_hash(canonical) != artifact_hash:
+        try:
+            recomputed_artifact_hash = stable_problem_hash(canonical)
+        except (TypeError, ValueError):
+            reasons.append(f"{key} artifact contains unsupported canonical JSON values")
+            continue
+        if recomputed_artifact_hash != artifact_hash:
             reasons.append(f"{key} artifact hash mismatch")
