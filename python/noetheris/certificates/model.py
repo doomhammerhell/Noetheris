@@ -550,40 +550,55 @@ def _validate_external_replay_evidence(
             and evidence.get("compiled_model_hash") != cert.compiled_model_hash
         ):
             reasons.append(f"{key} compiled model hash mismatch")
-        if evidence.get("rejection_reasons"):
+
+        rejection_reasons = evidence.get("rejection_reasons")
+        if not isinstance(rejection_reasons, list) or any(
+            not isinstance(item, RuntimeMapping) for item in rejection_reasons
+        ):
+            reasons.append(f"{key} rejection reasons are malformed")
+        elif rejection_reasons:
             reasons.append(f"{key} contains rejection reasons")
+
         assignment_domain = evidence.get("assignment_domain")
         if not isinstance(assignment_domain, RuntimeMapping):
             reasons.append(f"{key} assignment domain is malformed")
         else:
-            if assignment_domain.get("missing_variables"):
-                reasons.append(f"{key} assignment domain has missing variables")
-            if assignment_domain.get("unknown_variables"):
-                reasons.append(f"{key} assignment domain has unknown variables")
-            if assignment_domain.get("invalid_value_variables"):
-                reasons.append(f"{key} assignment domain has invalid values")
+            for field, description in (
+                ("missing_variables", "missing variables"),
+                ("unknown_variables", "unknown variables"),
+                ("invalid_value_variables", "invalid values"),
+            ):
+                values = assignment_domain.get(field)
+                if not isinstance(values, list) or any(
+                    not isinstance(item, str) for item in values
+                ):
+                    reasons.append(f"{key} assignment domain {field} is malformed")
+                elif values:
+                    reasons.append(f"{key} assignment domain has {description}")
+
         for metadata_key in ("solver_metadata", "embedding_metadata"):
             if not isinstance(evidence.get(metadata_key), RuntimeMapping):
                 reasons.append(f"{key} {metadata_key} is malformed")
+
         reported = evidence.get("reported_energy")
         recomputed = evidence.get("recomputed_energy")
-        try:
-            if reported is not None and recomputed is not None:
-                if (
-                    isinstance(reported, bool)
-                    or not isinstance(reported, (int, float))
-                    or isinstance(recomputed, bool)
-                    or not isinstance(recomputed, (int, float))
-                ):
-                    raise TypeError("replay energies must be JSON numbers")
-                reported_value = float(reported)
-                recomputed_value = float(recomputed)
-                if not math.isfinite(reported_value) or not math.isfinite(recomputed_value):
-                    reasons.append(f"{key} replay energy is not finite")
-                elif abs(reported_value - recomputed_value) > tolerance:
-                    reasons.append(f"{key} replay energy mismatch")
-        except (TypeError, ValueError, OverflowError):
+        if (
+            reported is None
+            or recomputed is None
+            or isinstance(reported, bool)
+            or not isinstance(reported, (int, float))
+            or isinstance(recomputed, bool)
+            or not isinstance(recomputed, (int, float))
+        ):
             reasons.append(f"{key} replay energy is malformed")
+        else:
+            reported_value = float(reported)
+            recomputed_value = float(recomputed)
+            if not math.isfinite(reported_value) or not math.isfinite(recomputed_value):
+                reasons.append(f"{key} replay energy is not finite")
+            elif abs(reported_value - recomputed_value) > tolerance:
+                reasons.append(f"{key} replay energy mismatch")
+
         artifact_hash = evidence.get("artifact_hash")
         if not isinstance(artifact_hash, str):
             reasons.append(f"{key} artifact hash is missing")
@@ -592,7 +607,7 @@ def _validate_external_replay_evidence(
         canonical.pop("artifact_hash", None)
         try:
             recomputed_artifact_hash = stable_problem_hash(canonical)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             reasons.append(f"{key} artifact contains unsupported canonical JSON values")
             continue
         if recomputed_artifact_hash != artifact_hash:
