@@ -384,5 +384,10 @@ def _validate_external_replay_evidence(
             continue
         canonical = dict(evidence)
         canonical.pop("artifact_hash", None)
-        if stable_problem_hash(canonical) != artifact_hash:
+        try:
+            recomputed_artifact_hash = stable_problem_hash(canonical)
+        except (TypeError, ValueError):
+            reasons.append(f"{key} artifact contains unsupported canonical JSON values")
+            continue
+        if recomputed_artifact_hash != artifact_hash:
             reasons.append(f"{key} artifact hash mismatch")
