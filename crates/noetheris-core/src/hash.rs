@@ -1,43 +1,68 @@
 use crate::Result;
 use serde::ser::Error as _;
 use serde::Serialize;
-use serde_json::{Number, Value};
+use serde_value::Value as SerdeValue;
 use sha2::{Digest, Sha256};
 
 const JCS_MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 
-fn reject_unsafe_integer(number: &Number) -> Result<()> {
-    if number.is_f64() {
-        return Ok(());
-    }
-
-    let safe = number
-        .as_i64()
-        .map(|value| value.unsigned_abs() <= JCS_MAX_SAFE_INTEGER)
-        .or_else(|| number.as_u64().map(|value| value <= JCS_MAX_SAFE_INTEGER))
-        .unwrap_or(false);
-
-    if safe {
-        Ok(())
-    } else {
-        Err(serde_json::Error::custom("integer outside Noetheris JCS safe integer range").into())
-    }
+fn reject_unsafe_integer(message: &str) -> Result<()> {
+    Err(serde_json::Error::custom(message).into())
 }
 
-fn validate_safe_integer_domain(value: &Value) -> Result<()> {
+fn validate_json_domain(value: &SerdeValue) -> Result<()> {
     match value {
-        Value::Number(number) => reject_unsafe_integer(number)?,
-        Value::Array(items) => {
+        SerdeValue::Bool(_) | SerdeValue::Char(_) | SerdeValue::String(_) | SerdeValue::Unit => {}
+        SerdeValue::U8(_) | SerdeValue::U16(_) | SerdeValue::U32(_) => {}
+        SerdeValue::U64(value) => {
+            if *value > JCS_MAX_SAFE_INTEGER {
+                return reject_unsafe_integer(
+                    "integer outside Noetheris JCS safe integer range",
+                );
+            }
+        }
+        SerdeValue::I8(_) | SerdeValue::I16(_) | SerdeValue::I32(_) => {}
+        SerdeValue::I64(value) => {
+            if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
+                return reject_unsafe_integer(
+                    "integer outside Noetheris JCS safe integer range",
+                );
+            }
+        }
+        SerdeValue::F32(value) => {
+            if !value.is_finite() {
+                return reject_unsafe_integer("non-finite float is outside the JCS domain");
+            }
+        }
+        SerdeValue::F64(value) => {
+            if !value.is_finite() {
+                return reject_unsafe_integer("non-finite float is outside the JCS domain");
+            }
+        }
+        SerdeValue::Option(None) => {}
+        SerdeValue::Option(Some(value)) | SerdeValue::Newtype(value) => {
+            validate_json_domain(value)?;
+        }
+        SerdeValue::Seq(items) => {
             for item in items {
-                validate_safe_integer_domain(item)?;
+                validate_json_domain(item)?;
             }
         }
-        Value::Object(properties) => {
-            for item in properties.values() {
-                validate_safe_integer_domain(item)?;
+        SerdeValue::Map(properties) => {
+            for (key, item) in properties {
+                if !matches!(key, SerdeValue::String(_)) {
+                    return reject_unsafe_integer(
+                        "JSON object keys must be strings in the Noetheris JCS domain",
+                    );
+                }
+                validate_json_domain(item)?;
             }
         }
-        Value::Null | Value::Bool(_) | Value::String(_) => {}
+        SerdeValue::Bytes(_) => {
+            return reject_unsafe_integer(
+                "byte buffers are not JSON values; encode them as an explicit array or string",
+            );
+        }
     }
     Ok(())
 }
@@ -46,20 +71,22 @@ fn validate_safe_integer_domain(value: &Value) -> Result<()> {
 ///
 /// Noetheris narrows integer inputs to the interoperable safe-integer range
 /// used by the Python RFC 8785 implementation. IEEE-754 float values retain
-/// the full JCS binary64 domain. Values outside this contract are rejected.
+/// the full JCS binary64 domain. Object keys must be strings and byte buffers
+/// are rejected rather than silently converted to arrays.
 pub fn canonical_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    // Serialize directly first so serde_jcs can reject duplicate object keys,
-    // non-finite floats, invalid keys, and other unsupported serializer output.
+    // Serialize directly first so serde_jcs can reject duplicate object keys
+    // and unsupported serializer output before typed validation.
     let canonical = serde_jcs::to_vec(value)?;
 
-    // Inspect the typed JSON representation because JCS serialization alone
-    // cannot distinguish an integer token from an integral IEEE-754 float.
-    let json_value = serde_json::to_value(value)?;
-    validate_safe_integer_domain(&json_value)?;
+    // serde_value preserves the original key and integer types, unlike a JSON
+    // Value conversion that can coerce map keys into strings.
+    let typed_value = serde_value::to_value(value)
+        .map_err(|error| serde_json::Error::custom(error.to_string()))?;
+    validate_json_domain(&typed_value)?;
 
     // Ensure the Serialize implementation is deterministic across the two
     // passes required for domain validation.
-    let validated_canonical = serde_jcs::to_vec(&json_value)?;
+    let validated_canonical = serde_jcs::to_vec(&typed_value)?;
     if canonical != validated_canonical {
         return Err(serde_json::Error::custom(
             "value serialization changed during canonicalization",
@@ -81,6 +108,7 @@ pub fn stable_problem_hash<T: Serialize>(problem: &T) -> Result<String> {
 mod tests {
     use super::*;
     use serde::Deserialize;
+    use serde_json::Value;
     use std::collections::BTreeMap;
 
     #[derive(Deserialize)]
@@ -134,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn aligns_integer_domain_with_python_rfc8785() {
+    fn aligns_integer_and_key_domains_with_python_rfc8785() {
         let unsafe_integer = 9_007_199_254_740_992_u64;
         assert!(canonical_json(&unsafe_integer).is_err());
 
@@ -147,5 +175,7 @@ mod tests {
         let mut non_string_keys = BTreeMap::new();
         non_string_keys.insert(1_i32, "value");
         assert!(canonical_json(&non_string_keys).is_err());
+
+        assert!(canonical_json(&b"binary payload".as_slice()).is_err());
     }
 }
