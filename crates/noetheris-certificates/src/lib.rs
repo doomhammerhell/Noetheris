@@ -30,11 +30,6 @@ pub fn validate_certificate_with_tolerance(
         tolerance
     };
 
-    if let Some(expected) = expected_problem_hash {
-        if certificate.problem_hash != expected {
-            reasons.push("problem hash mismatch".to_string());
-        }
-    }
     if certificate.certificate_version != "energy-certificate-v1" {
         reasons.push("unsupported certificate_version".to_string());
     }
@@ -43,6 +38,11 @@ pub fn validate_certificate_with_tolerance(
     }
     if certificate.reproducibility_seed > JCS_MAX_SAFE_INTEGER {
         reasons.push("reproducibility_seed exceeds the JCS safe integer range".to_string());
+    }
+    if let Some(expected) = expected_problem_hash {
+        if certificate.problem_hash != expected {
+            reasons.push("problem hash mismatch".to_string());
+        }
     }
 
     if !certificate.total_energy.is_finite() {
@@ -515,6 +515,26 @@ mod tests {
         assert!(validation
             .reasons
             .contains(&"external_replay_artifact replay energy mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_unsupported_certificate_schema_and_seed() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.certificate_version = "energy-certificate-v2".to_string();
+        certificate.version.schema = "energy-certificate-v2".to_string();
+        certificate.reproducibility_seed = 9_007_199_254_740_992;
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(&"unsupported certificate_version".to_string()));
+        assert!(validation.reasons.contains(&"unsupported version.schema".to_string()));
+        assert!(validation.reasons.contains(
+            &"reproducibility_seed exceeds the JCS safe integer range".to_string()
+        ));
     }
 
 }
