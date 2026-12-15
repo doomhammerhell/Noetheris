@@ -143,7 +143,10 @@ impl EnergyCertificate {
     }
 
     pub fn recomputed_energy(&self) -> f64 {
-        self.energy_model.iter().map(|term| term.contribution).sum()
+        self.energy_model
+            .iter()
+            .map(|term| term.weight * term.value)
+            .sum()
     }
 
     /// Compute the certificate fingerprint over the shared RFC 8785 schema.
