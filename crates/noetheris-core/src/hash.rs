@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 const JCS_MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 
-fn reject_unsafe_integer(message: &str) -> Result<()> {
+fn domain_error(message: &str) -> Result<()> {
     Err(serde_json::Error::custom(message).into())
 }
 
@@ -16,27 +16,25 @@ fn validate_json_domain(value: &SerdeValue) -> Result<()> {
         SerdeValue::U8(_) | SerdeValue::U16(_) | SerdeValue::U32(_) => {}
         SerdeValue::U64(value) => {
             if *value > JCS_MAX_SAFE_INTEGER {
-                return reject_unsafe_integer(
-                    "integer outside Noetheris JCS safe integer range",
-                );
+                return domain_error("integer outside Noetheris JCS safe integer range");
             }
         }
         SerdeValue::I8(_) | SerdeValue::I16(_) | SerdeValue::I32(_) => {}
         SerdeValue::I64(value) => {
             if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
-                return reject_unsafe_integer(
+                return domain_error(
                     "integer outside Noetheris JCS safe integer range",
                 );
             }
         }
         SerdeValue::F32(value) => {
             if !value.is_finite() {
-                return reject_unsafe_integer("non-finite float is outside the JCS domain");
+                return domain_error("non-finite float is outside the JCS domain");
             }
         }
         SerdeValue::F64(value) => {
             if !value.is_finite() {
-                return reject_unsafe_integer("non-finite float is outside the JCS domain");
+                return domain_error("non-finite float is outside the JCS domain");
             }
         }
         SerdeValue::Option(None) => {}
@@ -51,7 +49,7 @@ fn validate_json_domain(value: &SerdeValue) -> Result<()> {
         SerdeValue::Map(properties) => {
             for (key, item) in properties {
                 if !matches!(key, SerdeValue::String(_)) {
-                    return reject_unsafe_integer(
+                    return domain_error(
                         "JSON object keys must be strings in the Noetheris JCS domain",
                     );
                 }
@@ -59,7 +57,7 @@ fn validate_json_domain(value: &SerdeValue) -> Result<()> {
             }
         }
         SerdeValue::Bytes(_) => {
-            return reject_unsafe_integer(
+            return domain_error(
                 "byte buffers are not JSON values; encode them as an explicit array or string",
             );
         }
