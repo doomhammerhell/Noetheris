@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+
+import pytest
 from pathlib import Path
 
 from noetheris.certificates import (
