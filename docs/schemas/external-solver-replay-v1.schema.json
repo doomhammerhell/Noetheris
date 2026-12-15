@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noetheris.dev/schemas/external-solver-replay-v1.schema.json",
+  "title": "Noetheris External Solver Replay Evidence v1",
+  "type": "object",
+  "required": [
+    "schema",
+    "candidate_id",
+    "status",
+    "problem_hash",
+    "submitted_problem_hash",
+    "compiled_model_hash",
+    "submitted_compiled_model_hash",
+    "assignment_domain",
+    "assignment",
+    "reported_energy",
+    "recomputed_energy",
+    "energy",
+    "energy_difference",
+    "energy_recomputed",
+    "tolerance",
+    "rejection_reasons",
+    "reasons",
+    "solver_boundary",
+    "verification_authority",
+    "solver_metadata",
+    "embedding_metadata",
+    "artifact_hash"
+  ],
+  "properties": {
+    "schema": {
+      "const": "noetheris.external_solver_replay.v1"
+    },
+    "candidate_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["verified", "rejected"]
+    },
+    "problem_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "submitted_problem_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "compiled_model_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "submitted_compiled_model_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assignment_domain": {
+      "type": "object",
+      "required": [
+        "vartype",
+        "expected_variables",
+        "provided_variables",
+        "missing_variables",
+        "unknown_variables",
+        "invalid_value_variables"
+      ],
+      "properties": {
+        "vartype": {"const": "BINARY"},
+        "expected_variables": {"type": "array", "items": {"type": "string"}},
+        "provided_variables": {"type": "array", "items": {"type": "string"}},
+        "missing_variables": {"type": "array", "items": {"type": "string"}},
+        "unknown_variables": {"type": "array", "items": {"type": "string"}},
+        "invalid_value_variables": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "assignment": {},
+    "reported_energy": {"type": ["number", "null"]},
+    "recomputed_energy": {"type": ["number", "null"]},
+    "energy": {"type": ["number", "null"]},
+    "energy_difference": {"type": ["number", "null"]},
+    "energy_recomputed": {"type": "boolean"},
+    "tolerance": {"type": "number", "minimum": 0},
+    "rejection_reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "detail"],
+        "properties": {
+          "code": {"type": "string", "minLength": 1},
+          "detail": {"type": "string", "minLength": 1},
+          "context": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "solver_boundary": {"type": "string", "minLength": 1},
+    "verification_authority": {
+      "const": "noetheris.local_replay"
+    },
+    "solver_metadata": {"type": "object"},
+    "embedding_metadata": {"type": "object"},
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"status": {"const": "verified"}},
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "assignment": {"type": "object"},
+          "reported_energy": {"type": "number"},
+          "recomputed_energy": {"type": "number"},
+          "energy": {"type": "number"},
+          "energy_difference": {"type": "number"},
+          "energy_recomputed": {"const": true},
+          "rejection_reasons": {"maxItems": 0},
+          "reasons": {"maxItems": 0},
+          "assignment_domain": {
+            "properties": {
+              "missing_variables": {"maxItems": 0},
+              "unknown_variables": {"maxItems": 0},
+              "invalid_value_variables": {"maxItems": 0}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "additionalProperties": false
+}
