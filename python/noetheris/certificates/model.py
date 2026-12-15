@@ -4,9 +4,9 @@ from collections.abc import Mapping as RuntimeMapping
 from dataclasses import dataclass, field
 import json
 import math
+from typing import Any, Mapping
 
 import rfc8785
-from typing import Any, Mapping
 
 
 def canonical_json(value: Any) -> str:
