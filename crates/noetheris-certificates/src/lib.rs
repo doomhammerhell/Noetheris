@@ -78,10 +78,7 @@ pub fn validate_certificate_with_tolerance(
         }
         recomputed_terms.push(computed);
         if (computed - term.contribution).abs() > tolerance {
-            reasons.push(format!(
-                "energy term {} contribution mismatch",
-                term.name
-            ));
+            reasons.push(format!("energy term {} contribution mismatch", term.name));
         }
     }
 
@@ -200,9 +197,8 @@ fn validate_external_replay_evidence(
             reasons.push(format!("{key} contains rejection reasons"));
         }
 
-        if let Some(assignment_domain) = evidence
-            .get("assignment_domain")
-            .and_then(Value::as_object)
+        if let Some(assignment_domain) =
+            evidence.get("assignment_domain").and_then(Value::as_object)
         {
             for field in [
                 "missing_variables",
@@ -228,8 +224,12 @@ fn validate_external_replay_evidence(
             }
         }
 
-        let reported = evidence.get("reported_energy").filter(|value| !value.is_null());
-        let recomputed = evidence.get("recomputed_energy").filter(|value| !value.is_null());
+        let reported = evidence
+            .get("reported_energy")
+            .filter(|value| !value.is_null());
+        let recomputed = evidence
+            .get("recomputed_energy")
+            .filter(|value| !value.is_null());
         if let (Some(reported), Some(recomputed)) = (reported, recomputed) {
             match (reported.as_f64(), recomputed.as_f64()) {
                 (Some(reported), Some(recomputed)) => {
@@ -411,8 +411,12 @@ mod tests {
 
         let validation = validate_certificate(&certificate, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
-        assert!(validation.reasons.contains(&"residual risk is not finite".to_string()));
-        assert!(validation.reasons.contains(&"objective value mismatch".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"residual risk is not finite".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"objective value mismatch".to_string()));
     }
 
     #[test]
@@ -424,8 +428,7 @@ mod tests {
         );
         certificate.timestamp_strategy = "wall-clock".to_string();
 
-        let validation =
-            validate_certificate_with_tolerance(&certificate, None, f64::NAN).unwrap();
+        let validation = validate_certificate_with_tolerance(&certificate, None, f64::NAN).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
         assert!(validation
             .reasons
@@ -530,11 +533,15 @@ mod tests {
 
         let validation = validate_certificate(&certificate, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
-        assert!(validation.reasons.contains(&"unsupported certificate_version".to_string()));
-        assert!(validation.reasons.contains(&"unsupported version.schema".to_string()));
-        assert!(validation.reasons.contains(
-            &"reproducibility_seed exceeds the JCS safe integer range".to_string()
-        ));
+        assert!(validation
+            .reasons
+            .contains(&"unsupported certificate_version".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"unsupported version.schema".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"reproducibility_seed exceeds the JCS safe integer range".to_string()));
     }
 
 }
