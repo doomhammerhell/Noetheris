@@ -190,11 +190,15 @@ fn validate_external_replay_evidence(
                 reasons.push(format!("{key} compiled model hash mismatch"));
             }
         }
-        if evidence
-            .get("rejection_reasons")
-            .is_some_and(value_is_truthy)
-        {
-            reasons.push(format!("{key} contains rejection reasons"));
+        match evidence.get("rejection_reasons") {
+            Some(Value::Array(items)) => {
+                if items.iter().any(|item| !item.is_object()) {
+                    reasons.push(format!("{key} rejection reasons are malformed"));
+                } else if !items.is_empty() {
+                    reasons.push(format!("{key} contains rejection reasons"));
+                }
+            }
+            _ => reasons.push(format!("{key} rejection reasons are malformed")),
         }
 
         if let Some(assignment_domain) =
@@ -205,13 +209,20 @@ fn validate_external_replay_evidence(
                 "unknown_variables",
                 "invalid_value_variables",
             ] {
-                if assignment_domain.get(field).is_some_and(value_is_truthy) {
-                    let description = match field {
-                        "missing_variables" => "missing variables",
-                        "unknown_variables" => "unknown variables",
-                        _ => "invalid values",
-                    };
-                    reasons.push(format!("{key} assignment domain has {description}"));
+                match assignment_domain.get(field) {
+                    Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+                        if !items.is_empty() {
+                            let description = match field {
+                                "missing_variables" => "missing variables",
+                                "unknown_variables" => "unknown variables",
+                                _ => "invalid values",
+                            };
+                            reasons.push(format!("{key} assignment domain has {description}"));
+                        }
+                    }
+                    _ => reasons.push(format!(
+                        "{key} assignment domain {field} is malformed"
+                    )),
                 }
             }
         } else {
@@ -224,23 +235,17 @@ fn validate_external_replay_evidence(
             }
         }
 
-        let reported = evidence
-            .get("reported_energy")
-            .filter(|value| !value.is_null());
-        let recomputed = evidence
-            .get("recomputed_energy")
-            .filter(|value| !value.is_null());
-        if let (Some(reported), Some(recomputed)) = (reported, recomputed) {
-            match (reported.as_f64(), recomputed.as_f64()) {
-                (Some(reported), Some(recomputed)) => {
-                    if !reported.is_finite() || !recomputed.is_finite() {
-                        reasons.push(format!("{key} replay energy is not finite"));
-                    } else if (reported - recomputed).abs() > tolerance {
-                        reasons.push(format!("{key} replay energy mismatch"));
-                    }
+        let reported = evidence.get("reported_energy").and_then(Value::as_f64);
+        let recomputed = evidence.get("recomputed_energy").and_then(Value::as_f64);
+        match (reported, recomputed) {
+            (Some(reported), Some(recomputed)) => {
+                if !reported.is_finite() || !recomputed.is_finite() {
+                    reasons.push(format!("{key} replay energy is not finite"));
+                } else if (reported - recomputed).abs() > tolerance {
+                    reasons.push(format!("{key} replay energy mismatch"));
                 }
-                _ => reasons.push(format!("{key} replay energy is malformed")),
             }
+            _ => reasons.push(format!("{key} replay energy is malformed")),
         }
 
         let Some(artifact_hash) = evidence.get("artifact_hash").and_then(Value::as_str) else {
