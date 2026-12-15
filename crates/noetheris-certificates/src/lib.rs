@@ -176,7 +176,7 @@ fn validate_external_replay_evidence(
         }
 
         let compiled_model_hash = evidence.get("compiled_model_hash").and_then(Value::as_str);
-        if compiled_model_hash.is_none()
+        if compiled_model_hash.is_none_or(str::is_empty)
             || evidence
                 .get("submitted_compiled_model_hash")
                 .and_then(Value::as_str)
@@ -188,7 +188,6 @@ fn validate_external_replay_evidence(
         {
             reasons.push(format!("{key} compiled model hash mismatch"));
         }
-
         if evidence
             .get("candidate_id")
             .and_then(Value::as_str)
@@ -196,9 +195,7 @@ fn validate_external_replay_evidence(
         {
             reasons.push(format!("{key} candidate id is malformed"));
         }
-        if evidence
-            .get("verification_authority")
-            .and_then(Value::as_str)
+        if evidence.get("verification_authority").and_then(Value::as_str)
             != Some("noetheris.local_replay")
         {
             reasons.push(format!("{key} verification authority is not recognized"));
@@ -251,26 +248,36 @@ fn validate_external_replay_evidence(
                         .map(Value::as_str)
                         .collect::<Option<Vec<_>>>()
                     {
-                        Some(values) => match field {
-                            "expected_variables" => expected_variables = Some(values),
-                            "provided_variables" => provided_variables = Some(values),
-                            "missing_variables" if !values.is_empty() => {
+                        Some(values) => {
+                            if values.iter().copied().collect::<std::collections::BTreeSet<_>>().len()
+                                != values.len()
+                            {
                                 reasons.push(format!(
-                                    "{key} assignment domain has missing variables"
+                                    "{key} assignment domain {field} is malformed"
                                 ));
+                                continue;
                             }
-                            "unknown_variables" if !values.is_empty() => {
-                                reasons.push(format!(
-                                    "{key} assignment domain has unknown variables"
-                                ));
+                            match field {
+                                "expected_variables" => expected_variables = Some(values),
+                                "provided_variables" => provided_variables = Some(values),
+                                "missing_variables" if !values.is_empty() => {
+                                    reasons.push(format!(
+                                        "{key} assignment domain has missing variables"
+                                    ));
+                                }
+                                "unknown_variables" if !values.is_empty() => {
+                                    reasons.push(format!(
+                                        "{key} assignment domain has unknown variables"
+                                    ));
+                                }
+                                "invalid_value_variables" if !values.is_empty() => {
+                                    reasons.push(format!(
+                                        "{key} assignment domain has invalid values"
+                                    ));
+                                }
+                                _ => {}
                             }
-                            "invalid_value_variables" if !values.is_empty() => {
-                                reasons.push(format!(
-                                    "{key} assignment domain has invalid values"
-                                ));
-                            }
-                            _ => {}
-                        },
+                        }
                         None => reasons.push(format!(
                             "{key} assignment domain {field} is malformed"
                         )),
@@ -303,7 +310,7 @@ fn validate_external_replay_evidence(
                     assignment.keys().map(String::as_str).collect();
                 assignment_keys.sort_unstable();
                 expected.sort_unstable();
-                if assignment_keys != *expected {
+                if assignment_keys.as_slice() != expected.as_slice() {
                     reasons.push(format!("{key} assignment does not cover the expected variables"));
                 }
             }
@@ -321,38 +328,29 @@ fn validate_external_replay_evidence(
         let recomputed = evidence.get("recomputed_energy").and_then(Value::as_f64);
         let energy = evidence.get("energy").and_then(Value::as_f64);
         let energy_difference = evidence.get("energy_difference").and_then(Value::as_f64);
-        let evidence_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
-        match (reported, recomputed, energy, energy_difference, evidence_tolerance) {
-            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tolerance))
-                if reported.is_finite()
-                    && recomputed.is_finite()
-                    && energy.is_finite()
-                    && difference.is_finite()
-                    && replay_tolerance.is_finite()
-                    && replay_tolerance >= 0.0 =>
-            {
-                let effective_tolerance = tolerance.min(replay_tolerance);
-                if (reported - recomputed).abs() > effective_tolerance {
-                    reasons.push(format!("{key} replay energy mismatch"));
-                }
-                if (energy - recomputed).abs() > effective_tolerance {
-                    reasons.push(format!("{key} replay energy value mismatch"));
-                }
-                if (difference - (reported - recomputed)).abs() > effective_tolerance {
-                    reasons.push(format!("{key} replay energy difference mismatch"));
-                }
-            }
-            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tolerance))
-                if !reported.is_finite()
+        let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
+        match (reported, recomputed, energy, energy_difference, replay_tolerance) {
+            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tol)) => {
+                if !replay_tol.is_finite() || replay_tol < 0.0 {
+                    reasons.push(format!("{key} replay tolerance is malformed"));
+                } else if !reported.is_finite()
                     || !recomputed.is_finite()
                     || !energy.is_finite()
                     || !difference.is_finite()
-                    || !replay_tolerance.is_finite() =>
-            {
-                reasons.push(format!("{key} replay energy is not finite"));
-            }
-            (_, _, _, _, Some(replay_tolerance)) if replay_tolerance < 0.0 => {
-                reasons.push(format!("{key} replay tolerance is malformed"));
+                {
+                    reasons.push(format!("{key} replay energy is not finite"));
+                } else {
+                    let effective_tolerance = tolerance.min(replay_tol);
+                    if (reported - recomputed).abs() > effective_tolerance {
+                        reasons.push(format!("{key} replay energy mismatch"));
+                    }
+                    if (energy - recomputed).abs() > effective_tolerance {
+                        reasons.push(format!("{key} replay energy value mismatch"));
+                    }
+                    if (difference - (reported - recomputed)).abs() > effective_tolerance {
+                        reasons.push(format!("{key} replay energy difference mismatch"));
+                    }
+                }
             }
             _ => reasons.push(format!("{key} replay energy is malformed")),
         }
