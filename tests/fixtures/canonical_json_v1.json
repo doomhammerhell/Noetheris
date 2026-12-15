@@ -1,0 +1,20 @@
+[
+  {
+    "name": "nested_objects_and_arrays",
+    "input": {"z":1,"array":[{"d":null,"c":"x"}],"a":{"y":2,"b":true}},
+    "canonical": "{\"a\":{\"b\":true,\"y\":2},\"array\":[{\"c\":\"x\",\"d\":null}],\"z\":1}",
+    "sha256": "5bec892e9f5480599141a75478b145b92a56ed697812b4ee9955e706646edad3"
+  },
+  {
+    "name": "string_escaping_unicode_and_no_normalization",
+    "input": {"unicode":"€😀é","quote":"\"\\","control":"\b\t\n\f\r"},
+    "canonical": "{\"control\":\"\\b\\t\\n\\f\\r\",\"quote\":\"\\\"\\\\\",\"unicode\":\"€😀é\"}",
+    "sha256": "d650db0fe8beea606b25a0e2fbf43933bec61aead04ae9b9975d6ac9b58100a0"
+  },
+  {
+    "name": "ecmascript_number_serialization",
+    "input": {"whole":1.0,"threshold":0.000001,"smallest":5e-324,"negative_zero":-0.0,"large":1e30},
+    "canonical": "{\"large\":1e+30,\"negative_zero\":0,\"smallest\":5e-324,\"threshold\":0.000001,\"whole\":1}",
+    "sha256": "3481d33ed81860109d0bda827fcccc589a256262aa14adf899b34b4facb619a1"
+  }
+]
