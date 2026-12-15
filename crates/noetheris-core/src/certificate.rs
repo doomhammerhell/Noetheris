@@ -3,6 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+const JCS_MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
+
 fn default_certificate_version() -> String {
     "energy-certificate-v1".to_string()
 }
@@ -24,7 +26,7 @@ where
     D: Deserializer<'de>,
 {
     let value = u64::deserialize(deserializer)?;
-    if value > serde_jcs::MAX_SAFE_INTEGER {
+    if value > JCS_MAX_SAFE_INTEGER {
         return Err(serde::de::Error::custom(
             "reproducibility_seed exceeds the JCS safe integer range",
         ));
@@ -161,7 +163,7 @@ impl EnergyCertificate {
                 "unsupported version.schema".to_string(),
             ));
         }
-        if self.reproducibility_seed > serde_jcs::MAX_SAFE_INTEGER {
+        if self.reproducibility_seed > JCS_MAX_SAFE_INTEGER {
             return Err(NoetherisError::InvalidCertificate(
                 "reproducibility_seed exceeds the JCS safe integer range".to_string(),
             ));
