@@ -27,6 +27,7 @@ def test_shared_rfc8785_golden_vectors() -> None:
         2**53,
         2**53 + 1,
         {1: "non-string object key"},
+        b"binary payload",
     ],
 )
 def test_canonicalization_rejects_values_outside_jcs_domain(value: object) -> None:
