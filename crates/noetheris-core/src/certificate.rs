@@ -1,5 +1,5 @@
 use crate::{stable_problem_hash, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -19,6 +19,19 @@ fn default_timestamp_strategy() -> String {
     "deterministic-no-wall-clock".to_string()
 }
 
+fn deserialize_safe_u64<'de, D>(deserializer: D) -> std::result::Result<u64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = u64::deserialize(deserializer)?;
+    if value > serde_jcs::MAX_SAFE_INTEGER {
+        return Err(serde::de::Error::custom(
+            "reproducibility_seed exceeds the JCS safe integer range",
+        ));
+    }
+    Ok(value)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VerificationStatus {
@@ -27,6 +40,7 @@ pub enum VerificationStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EnergyTerm {
     pub name: String,
     pub weight: f64,
@@ -47,6 +61,7 @@ impl EnergyTerm {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CertificateConstraint {
     pub name: String,
     pub satisfied: bool,
@@ -54,6 +69,7 @@ pub struct CertificateConstraint {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct VersionMetadata {
     pub project: String,
     pub version: String,
@@ -76,6 +92,7 @@ impl Default for VersionMetadata {
 /// legacy serialized certificates are populated with the same defaults used
 /// by the Python EnergyCertificate.from_dict implementation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EnergyCertificate {
     #[serde(default = "default_certificate_version")]
     pub certificate_version: String,
@@ -105,6 +122,7 @@ pub struct EnergyCertificate {
     #[serde(default)]
     pub proof_obligations: Vec<String>,
     pub verification_status: VerificationStatus,
+    #[serde(deserialize_with = "deserialize_safe_u64")]
     pub reproducibility_seed: u64,
     #[serde(default = "default_timestamp_strategy")]
     pub timestamp_strategy: String,
