@@ -545,11 +545,29 @@ def _validate_external_replay_evidence(
             reasons.append(f"{key} energy was not recomputed")
         if evidence.get("problem_hash") != cert.problem_hash:
             reasons.append(f"{key} problem hash mismatch")
+        if evidence.get("submitted_problem_hash") != evidence.get("problem_hash"):
+            reasons.append(f"{key} problem hash mismatch")
+
+        compiled_model_hash = evidence.get("compiled_model_hash")
         if (
-            cert.compiled_model_hash is not None
-            and evidence.get("compiled_model_hash") != cert.compiled_model_hash
+            not isinstance(compiled_model_hash, str)
+            or not compiled_model_hash
+            or evidence.get("submitted_compiled_model_hash") != compiled_model_hash
+            or (
+                cert.compiled_model_hash is not None
+                and compiled_model_hash != cert.compiled_model_hash
+            )
         ):
             reasons.append(f"{key} compiled model hash mismatch")
+
+        candidate_id = evidence.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id:
+            reasons.append(f"{key} candidate id is malformed")
+        if evidence.get("verification_authority") != "noetheris.local_replay":
+            reasons.append(f"{key} verification authority is not recognized")
+        solver_boundary = evidence.get("solver_boundary")
+        if not isinstance(solver_boundary, str) or not solver_boundary:
+            reasons.append(f"{key} solver boundary is malformed")
 
         rejection_reasons = evidence.get("rejection_reasons")
         if not isinstance(rejection_reasons, list) or any(
@@ -558,23 +576,67 @@ def _validate_external_replay_evidence(
             reasons.append(f"{key} rejection reasons are malformed")
         elif rejection_reasons:
             reasons.append(f"{key} contains rejection reasons")
+        replay_reasons = evidence.get("reasons")
+        if not isinstance(replay_reasons, list) or any(
+            not isinstance(item, str) for item in replay_reasons
+        ):
+            reasons.append(f"{key} replay reasons are malformed")
+        elif replay_reasons:
+            reasons.append(f"{key} contains replay reasons")
 
         assignment_domain = evidence.get("assignment_domain")
+        expected_variables: list[str] | None = None
         if not isinstance(assignment_domain, RuntimeMapping):
             reasons.append(f"{key} assignment domain is malformed")
         else:
+            if assignment_domain.get("vartype") != "BINARY":
+                reasons.append(f"{key} assignment vartype is malformed")
+            domain_fields = (
+                "expected_variables",
+                "provided_variables",
+                "missing_variables",
+                "unknown_variables",
+                "invalid_value_variables",
+            )
+            parsed_fields: dict[str, list[str]] = {}
+            for field in domain_fields:
+                values = assignment_domain.get(field)
+                if (
+                    not isinstance(values, list)
+                    or any(not isinstance(item, str) for item in values)
+                    or len(set(values)) != len(values)
+                ):
+                    reasons.append(f"{key} assignment domain {field} is malformed")
+                else:
+                    parsed_fields[field] = values
+            expected_variables = parsed_fields.get("expected_variables")
+            provided_variables = parsed_fields.get("provided_variables")
+            if (
+                expected_variables is not None
+                and provided_variables is not None
+                and sorted(expected_variables) != sorted(provided_variables)
+            ):
+                reasons.append(f"{key} assignment domain variable set mismatch")
             for field, description in (
                 ("missing_variables", "missing variables"),
                 ("unknown_variables", "unknown variables"),
                 ("invalid_value_variables", "invalid values"),
             ):
-                values = assignment_domain.get(field)
-                if not isinstance(values, list) or any(
-                    not isinstance(item, str) for item in values
-                ):
-                    reasons.append(f"{key} assignment domain {field} is malformed")
-                elif values:
+                values = parsed_fields.get(field)
+                if values:
                     reasons.append(f"{key} assignment domain has {description}")
+
+        assignment = evidence.get("assignment")
+        if not isinstance(assignment, RuntimeMapping):
+            reasons.append(f"{key} assignment is malformed")
+        else:
+            if any(not isinstance(value, bool) for value in assignment.values()):
+                reasons.append(f"{key} assignment values are malformed")
+            if (
+                expected_variables is not None
+                and sorted(assignment.keys()) != sorted(expected_variables)
+            ):
+                reasons.append(f"{key} assignment does not cover the expected variables")
 
         for metadata_key in ("solver_metadata", "embedding_metadata"):
             if not isinstance(evidence.get(metadata_key), RuntimeMapping):
@@ -582,22 +644,43 @@ def _validate_external_replay_evidence(
 
         reported = evidence.get("reported_energy")
         recomputed = evidence.get("recomputed_energy")
-        if (
-            reported is None
-            or recomputed is None
-            or isinstance(reported, bool)
-            or not isinstance(reported, (int, float))
-            or isinstance(recomputed, bool)
-            or not isinstance(recomputed, (int, float))
+        energy = evidence.get("energy")
+        energy_difference = evidence.get("energy_difference")
+        replay_tolerance = evidence.get("tolerance")
+        numeric_values = (reported, recomputed, energy, energy_difference)
+        if any(
+            value is None
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            for value in numeric_values
         ):
             reasons.append(f"{key} replay energy is malformed")
-        else:
-            reported_value = float(reported)
-            recomputed_value = float(recomputed)
-            if not math.isfinite(reported_value) or not math.isfinite(recomputed_value):
-                reasons.append(f"{key} replay energy is not finite")
-            elif abs(reported_value - recomputed_value) > tolerance:
+        elif any(not math.isfinite(float(value)) for value in numeric_values):
+            reasons.append(f"{key} replay energy is not finite")
+        if (
+            isinstance(replay_tolerance, bool)
+            or not isinstance(replay_tolerance, (int, float))
+            or not math.isfinite(float(replay_tolerance))
+            or replay_tolerance < 0
+        ):
+            reasons.append(f"{key} replay tolerance is malformed")
+        elif not any(
+            value is None
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in numeric_values
+        ):
+            effective_tolerance = min(tolerance, float(replay_tolerance))
+            if abs(float(reported) - float(recomputed)) > effective_tolerance:
                 reasons.append(f"{key} replay energy mismatch")
+            if abs(float(energy) - float(recomputed)) > effective_tolerance:
+                reasons.append(f"{key} replay energy value mismatch")
+            if (
+                abs(float(energy_difference) - (float(reported) - float(recomputed)))
+                > effective_tolerance
+            ):
+                reasons.append(f"{key} replay energy difference mismatch")
 
         artifact_hash = evidence.get("artifact_hash")
         if not isinstance(artifact_hash, str):
