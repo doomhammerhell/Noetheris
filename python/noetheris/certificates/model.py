@@ -296,6 +296,8 @@ class EnergyCertificate:
             key: _require_string(version[key], f"version.{key}")
             for key in ("project", "version", "schema")
         }
+        if version_data["schema"] != "energy-certificate-v1":
+            raise ValueError("unsupported version.schema")
 
         seed = data["reproducibility_seed"]
         if isinstance(seed, bool) or not isinstance(seed, int):
@@ -319,6 +321,8 @@ class EnergyCertificate:
             data.get("timestamp_strategy", "deterministic-no-wall-clock"),
             "timestamp_strategy",
         )
+        if timestamp_strategy != "deterministic-no-wall-clock":
+            raise ValueError("unsupported timestamp_strategy")
 
         return cls(
             certificate_version=certificate_version,
@@ -489,6 +493,19 @@ def certificate_fingerprint(certificate: EnergyCertificate | Mapping[str, Any]) 
         if not isinstance(certificate, EnergyCertificate)
         else certificate
     )
+    if cert.certificate_version != "energy-certificate-v1":
+        raise ValueError("unsupported certificate_version")
+    if cert.timestamp_strategy != "deterministic-no-wall-clock":
+        raise ValueError("unsupported timestamp_strategy")
+    if cert.version.get("schema") != "energy-certificate-v1":
+        raise ValueError("unsupported version.schema")
+    if (
+        isinstance(cert.reproducibility_seed, bool)
+        or not isinstance(cert.reproducibility_seed, int)
+        or cert.reproducibility_seed < 0
+        or cert.reproducibility_seed > 9007199254740991
+    ):
+        raise ValueError("reproducibility_seed exceeds the JCS safe integer range")
     return stable_problem_hash(cert.to_dict())
 
 
