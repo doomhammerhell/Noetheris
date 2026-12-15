@@ -17,7 +17,7 @@ keywords = [
   "distributed-systems",
   "formal-methods",
 ]
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "rfc8785>=0.1.4,<0.2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
