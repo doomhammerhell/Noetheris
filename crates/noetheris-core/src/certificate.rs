@@ -264,4 +264,31 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn rejects_unknown_fields_and_unsafe_reproducibility_seeds() {
+        let fixtures: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/energy_certificate_v1.json"
+        ))
+        .unwrap();
+
+        let mut with_unknown = fixtures[0]["input"].clone();
+        with_unknown["unexpected"] = serde_json::json!("value");
+        assert!(serde_json::from_value::<EnergyCertificate>(with_unknown).is_err());
+
+        let mut with_unsafe_seed = fixtures[0]["input"].clone();
+        with_unsafe_seed["reproducibility_seed"] = serde_json::json!(9007199254740992_u64);
+        assert!(serde_json::from_value::<EnergyCertificate>(with_unsafe_seed).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_schema_before_fingerprinting() {
+        let fixtures: Vec<GoldenCertificate> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/energy_certificate_v1.json"
+        ))
+        .unwrap();
+        let mut certificate = fixtures.into_iter().next().unwrap().input;
+        certificate.timestamp_strategy = "wall-clock".to_string();
+        assert!(certificate.fingerprint().is_err());
+    }
+
 }
