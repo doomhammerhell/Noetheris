@@ -169,16 +169,48 @@ fn validate_external_replay_evidence(
         }
         if evidence.get("problem_hash").and_then(Value::as_str)
             != Some(certificate.problem_hash.as_str())
+            || evidence.get("submitted_problem_hash").and_then(Value::as_str)
+                != evidence.get("problem_hash").and_then(Value::as_str)
         {
             reasons.push(format!("{key} problem hash mismatch"));
         }
-        if let Some(compiled_model_hash) = certificate.compiled_model_hash.as_deref() {
-            if evidence.get("compiled_model_hash").and_then(Value::as_str)
-                != Some(compiled_model_hash)
-            {
-                reasons.push(format!("{key} compiled model hash mismatch"));
-            }
+
+        let compiled_model_hash = evidence.get("compiled_model_hash").and_then(Value::as_str);
+        if compiled_model_hash.is_none()
+            || evidence
+                .get("submitted_compiled_model_hash")
+                .and_then(Value::as_str)
+                != compiled_model_hash
+            || certificate
+                .compiled_model_hash
+                .as_deref()
+                .is_some_and(|expected| Some(expected) != compiled_model_hash)
+        {
+            reasons.push(format!("{key} compiled model hash mismatch"));
         }
+
+        if evidence
+            .get("candidate_id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            reasons.push(format!("{key} candidate id is malformed"));
+        }
+        if evidence
+            .get("verification_authority")
+            .and_then(Value::as_str)
+            != Some("noetheris.local_replay")
+        {
+            reasons.push(format!("{key} verification authority is not recognized"));
+        }
+        if evidence
+            .get("solver_boundary")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            reasons.push(format!("{key} solver boundary is malformed"));
+        }
+
         match evidence.get("rejection_reasons") {
             Some(Value::Array(items)) => {
                 if items.iter().any(|item| !item.is_object()) {
@@ -189,33 +221,94 @@ fn validate_external_replay_evidence(
             }
             _ => reasons.push(format!("{key} rejection reasons are malformed")),
         }
+        match evidence.get("reasons") {
+            Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+                if !items.is_empty() {
+                    reasons.push(format!("{key} contains replay reasons"));
+                }
+            }
+            _ => reasons.push(format!("{key} replay reasons are malformed")),
+        }
 
+        let mut expected_variables: Option<Vec<&str>> = None;
+        let mut provided_variables: Option<Vec<&str>> = None;
         if let Some(assignment_domain) =
             evidence.get("assignment_domain").and_then(Value::as_object)
         {
+            if assignment_domain.get("vartype").and_then(Value::as_str) != Some("BINARY") {
+                reasons.push(format!("{key} assignment vartype is malformed"));
+            }
             for field in [
+                "expected_variables",
+                "provided_variables",
                 "missing_variables",
                 "unknown_variables",
                 "invalid_value_variables",
             ] {
-                match assignment_domain.get(field) {
-                    Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
-                        if !items.is_empty() {
-                            let description = match field {
-                                "missing_variables" => "missing variables",
-                                "unknown_variables" => "unknown variables",
-                                _ => "invalid values",
-                            };
-                            reasons.push(format!("{key} assignment domain has {description}"));
-                        }
-                    }
-                    _ => reasons.push(format!(
+                match assignment_domain.get(field).and_then(Value::as_array) {
+                    Some(items) => match items
+                        .iter()
+                        .map(Value::as_str)
+                        .collect::<Option<Vec<_>>>()
+                    {
+                        Some(values) => match field {
+                            "expected_variables" => expected_variables = Some(values),
+                            "provided_variables" => provided_variables = Some(values),
+                            "missing_variables" if !values.is_empty() => {
+                                reasons.push(format!(
+                                    "{key} assignment domain has missing variables"
+                                ));
+                            }
+                            "unknown_variables" if !values.is_empty() => {
+                                reasons.push(format!(
+                                    "{key} assignment domain has unknown variables"
+                                ));
+                            }
+                            "invalid_value_variables" if !values.is_empty() => {
+                                reasons.push(format!(
+                                    "{key} assignment domain has invalid values"
+                                ));
+                            }
+                            _ => {}
+                        },
+                        None => reasons.push(format!(
+                            "{key} assignment domain {field} is malformed"
+                        )),
+                    },
+                    None => reasons.push(format!(
                         "{key} assignment domain {field} is malformed"
                     )),
                 }
             }
         } else {
             reasons.push(format!("{key} assignment domain is malformed"));
+        }
+
+        if let (Some(expected), Some(provided)) =
+            (expected_variables.as_mut(), provided_variables.as_mut())
+        {
+            expected.sort_unstable();
+            provided.sort_unstable();
+            if expected != provided {
+                reasons.push(format!("{key} assignment domain variable set mismatch"));
+            }
+        }
+
+        if let Some(assignment) = evidence.get("assignment").and_then(Value::as_object) {
+            if assignment.values().any(|value| !value.is_boolean()) {
+                reasons.push(format!("{key} assignment values are malformed"));
+            }
+            if let Some(expected) = expected_variables.as_mut() {
+                let mut assignment_keys: Vec<&str> =
+                    assignment.keys().map(String::as_str).collect();
+                assignment_keys.sort_unstable();
+                expected.sort_unstable();
+                if assignment_keys != *expected {
+                    reasons.push(format!("{key} assignment does not cover the expected variables"));
+                }
+            }
+        } else {
+            reasons.push(format!("{key} assignment is malformed"));
         }
 
         for metadata_key in ["solver_metadata", "embedding_metadata"] {
@@ -226,13 +319,40 @@ fn validate_external_replay_evidence(
 
         let reported = evidence.get("reported_energy").and_then(Value::as_f64);
         let recomputed = evidence.get("recomputed_energy").and_then(Value::as_f64);
-        match (reported, recomputed) {
-            (Some(reported), Some(recomputed)) => {
-                if !reported.is_finite() || !recomputed.is_finite() {
-                    reasons.push(format!("{key} replay energy is not finite"));
-                } else if (reported - recomputed).abs() > tolerance {
+        let energy = evidence.get("energy").and_then(Value::as_f64);
+        let energy_difference = evidence.get("energy_difference").and_then(Value::as_f64);
+        let evidence_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
+        match (reported, recomputed, energy, energy_difference, evidence_tolerance) {
+            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tolerance))
+                if reported.is_finite()
+                    && recomputed.is_finite()
+                    && energy.is_finite()
+                    && difference.is_finite()
+                    && replay_tolerance.is_finite()
+                    && replay_tolerance >= 0.0 =>
+            {
+                let effective_tolerance = tolerance.min(replay_tolerance);
+                if (reported - recomputed).abs() > effective_tolerance {
                     reasons.push(format!("{key} replay energy mismatch"));
                 }
+                if (energy - recomputed).abs() > effective_tolerance {
+                    reasons.push(format!("{key} replay energy value mismatch"));
+                }
+                if (difference - (reported - recomputed)).abs() > effective_tolerance {
+                    reasons.push(format!("{key} replay energy difference mismatch"));
+                }
+            }
+            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tolerance))
+                if !reported.is_finite()
+                    || !recomputed.is_finite()
+                    || !energy.is_finite()
+                    || !difference.is_finite()
+                    || !replay_tolerance.is_finite() =>
+            {
+                reasons.push(format!("{key} replay energy is not finite"));
+            }
+            (_, _, _, _, Some(replay_tolerance)) if replay_tolerance < 0.0 => {
+                reasons.push(format!("{key} replay tolerance is malformed"));
             }
             _ => reasons.push(format!("{key} replay energy is malformed")),
         }
