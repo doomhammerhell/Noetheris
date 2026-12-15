@@ -480,8 +480,10 @@ mod tests {
         assert_eq!(validation.status, VerificationStatus::Verified);
 
         let mut tampered = certificate.clone();
-        tampered.energy_breakdown["external_replay_artifact"]["artifact_hash"] =
-            json!("sha256:tampered");
+        tampered
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap()["artifact_hash"] = json!("sha256:tampered");
         let validation = validate_certificate(&tampered, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Rejected);
         assert!(validation
