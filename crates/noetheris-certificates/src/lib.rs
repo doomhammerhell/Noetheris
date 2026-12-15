@@ -1,6 +1,8 @@
-use noetheris_core::{EnergyCertificate, Result, VerificationStatus};
+use noetheris_core::{stable_problem_hash, EnergyCertificate, Result, VerificationStatus};
+use serde_json::Value;
 
 const ENERGY_TOLERANCE: f64 = 1e-9;
+const JCS_MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CertificateValidation {
@@ -12,16 +14,87 @@ pub fn validate_certificate(
     certificate: &EnergyCertificate,
     expected_problem_hash: Option<&str>,
 ) -> Result<CertificateValidation> {
+    validate_certificate_with_tolerance(certificate, expected_problem_hash, ENERGY_TOLERANCE)
+}
+
+pub fn validate_certificate_with_tolerance(
+    certificate: &EnergyCertificate,
+    expected_problem_hash: Option<&str>,
+    tolerance: f64,
+) -> Result<CertificateValidation> {
     let mut reasons = Vec::new();
+    let tolerance = if !tolerance.is_finite() || tolerance < 0.0 {
+        reasons.push("tolerance must be finite and non-negative".to_string());
+        0.0
+    } else {
+        tolerance
+    };
+
+    if certificate.certificate_version != "energy-certificate-v1" {
+        reasons.push("unsupported certificate_version".to_string());
+    }
+    if certificate.version.schema != "energy-certificate-v1" {
+        reasons.push("unsupported version.schema".to_string());
+    }
+    if certificate.reproducibility_seed > JCS_MAX_SAFE_INTEGER {
+        reasons.push("reproducibility_seed exceeds the JCS safe integer range".to_string());
+    }
     if let Some(expected) = expected_problem_hash {
         if certificate.problem_hash != expected {
             reasons.push("problem hash mismatch".to_string());
         }
     }
+
+    if !certificate.total_energy.is_finite() {
+        reasons.push("total energy is not finite".to_string());
+    }
+    if let Some(objective_value) = certificate.objective_value {
+        if !objective_value.is_finite() {
+            reasons.push("objective value is not finite".to_string());
+        }
+    }
+    if let Some(residual_risk) = certificate.residual_risk {
+        if !residual_risk.is_finite() {
+            reasons.push("residual risk is not finite".to_string());
+        }
+    }
+
+    let mut recomputed_terms = Vec::new();
+    for term in &certificate.energy_model {
+        if !term.weight.is_finite() || !term.value.is_finite() {
+            reasons.push(format!(
+                "energy term {} contains a non-finite numeric value",
+                term.name
+            ));
+            continue;
+        }
+        let computed = term.weight * term.value;
+        if !computed.is_finite() || !term.contribution.is_finite() {
+            reasons.push(format!(
+                "energy term {} contains a non-finite contribution",
+                term.name
+            ));
+            continue;
+        }
+        recomputed_terms.push(computed);
+        if (computed - term.contribution).abs() > tolerance {
+            reasons.push(format!("energy term {} contribution mismatch", term.name));
+        }
+    }
+
+    let recomputed = recomputed_terms.iter().sum::<f64>();
+    if !recomputed.is_finite() {
+        reasons.push("recomputed total energy is not finite".to_string());
+    } else if certificate.total_energy.is_finite()
+        && (recomputed - certificate.total_energy).abs() > tolerance
+    {
+        reasons.push("total energy mismatch".to_string());
+    }
+
     for constraint in certificate.satisfied_constraints() {
         if !constraint.satisfied {
             reasons.push(format!(
-                "satisfied constraint {} is not marked satisfied",
+                "satisfied constraint {} is marked false",
                 constraint.name
             ));
         }
@@ -29,46 +102,14 @@ pub fn validate_certificate(
     for constraint in certificate.violated_constraints() {
         if constraint.satisfied {
             reasons.push(format!(
-                "violated constraint {} is marked satisfied",
+                "violated constraint {} is marked true",
                 constraint.name
             ));
         }
         reasons.push(format!("constraint {} is violated", constraint.name));
     }
 
-    for term in &certificate.energy_model {
-        if !term.weight.is_finite() || !term.value.is_finite() || !term.contribution.is_finite() {
-            reasons.push(format!(
-                "energy term {} contains a non-finite numeric value",
-                term.name
-            ));
-            continue;
-        }
-        let expected_contribution = term.weight * term.value;
-        if !expected_contribution.is_finite() {
-            reasons.push(format!(
-                "energy term {} computed contribution is not finite",
-                term.name
-            ));
-        } else if (expected_contribution - term.contribution).abs() > ENERGY_TOLERANCE {
-            reasons.push(format!(
-                "energy term {} has inconsistent contribution",
-                term.name
-            ));
-        }
-    }
-
-    let recomputed = certificate.recomputed_energy();
-    if !certificate.total_energy.is_finite() {
-        reasons.push("total energy is not finite".to_string());
-    }
-    if !recomputed.is_finite() {
-        reasons.push("recomputed total energy is not finite".to_string());
-    } else if certificate.total_energy.is_finite()
-        && (recomputed - certificate.total_energy).abs() > ENERGY_TOLERANCE
-    {
-        reasons.push("total energy does not match energy terms".to_string());
-    }
+    validate_external_replay_evidence(certificate, &mut reasons, tolerance);
 
     let mut status = if reasons.is_empty() {
         VerificationStatus::Verified
@@ -79,20 +120,152 @@ pub fn validate_certificate(
         reasons.push("declared verification status is inconsistent".to_string());
         status = VerificationStatus::Rejected;
     }
-    if status == VerificationStatus::Verified
-        && certificate.deterministic_status(ENERGY_TOLERANCE) != VerificationStatus::Verified
-    {
-        reasons.push("deterministic certificate checks failed".to_string());
+    if certificate.timestamp_strategy != "deterministic-no-wall-clock" {
+        reasons.push("timestamp strategy is not deterministic".to_string());
         status = VerificationStatus::Rejected;
+    }
+    if let Some(objective_value) = certificate.objective_value {
+        if objective_value.is_finite()
+            && certificate.total_energy.is_finite()
+            && (objective_value - certificate.total_energy).abs() > tolerance
+        {
+            reasons.push("objective value mismatch".to_string());
+            status = VerificationStatus::Rejected;
+        }
     }
 
     Ok(CertificateValidation { status, reasons })
+}
+
+fn value_is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
+        Value::String(value) => !value.is_empty(),
+        Value::Array(value) => !value.is_empty(),
+        Value::Object(value) => !value.is_empty(),
+    }
+}
+
+fn validate_external_replay_evidence(
+    certificate: &EnergyCertificate,
+    reasons: &mut Vec<String>,
+    tolerance: f64,
+) {
+    for key in [
+        "external_replay",
+        "external_replay_artifact",
+        "external_sample_replay",
+        "external_solver_replay",
+    ] {
+        let Some(evidence_value) = certificate.energy_breakdown.get(key) else {
+            continue;
+        };
+        let Some(evidence) = evidence_value.as_object() else {
+            reasons.push(format!("{key} evidence is malformed"));
+            continue;
+        };
+
+        if evidence.get("schema").and_then(Value::as_str)
+            != Some("noetheris.external_solver_replay.v1")
+        {
+            reasons.push(format!("{key} schema is not recognized"));
+        }
+        if evidence.get("status").and_then(Value::as_str) != Some("verified") {
+            reasons.push(format!("{key} evidence is not verified"));
+        }
+        if evidence.get("energy_recomputed").and_then(Value::as_bool) != Some(true) {
+            reasons.push(format!("{key} energy was not recomputed"));
+        }
+        if evidence.get("problem_hash").and_then(Value::as_str)
+            != Some(certificate.problem_hash.as_str())
+        {
+            reasons.push(format!("{key} problem hash mismatch"));
+        }
+        if let Some(compiled_model_hash) = certificate.compiled_model_hash.as_deref() {
+            if evidence.get("compiled_model_hash").and_then(Value::as_str)
+                != Some(compiled_model_hash)
+            {
+                reasons.push(format!("{key} compiled model hash mismatch"));
+            }
+        }
+        if evidence
+            .get("rejection_reasons")
+            .is_some_and(value_is_truthy)
+        {
+            reasons.push(format!("{key} contains rejection reasons"));
+        }
+
+        if let Some(assignment_domain) =
+            evidence.get("assignment_domain").and_then(Value::as_object)
+        {
+            for field in [
+                "missing_variables",
+                "unknown_variables",
+                "invalid_value_variables",
+            ] {
+                if assignment_domain.get(field).is_some_and(value_is_truthy) {
+                    let description = match field {
+                        "missing_variables" => "missing variables",
+                        "unknown_variables" => "unknown variables",
+                        _ => "invalid values",
+                    };
+                    reasons.push(format!("{key} assignment domain has {description}"));
+                }
+            }
+        } else {
+            reasons.push(format!("{key} assignment domain is malformed"));
+        }
+
+        for metadata_key in ["solver_metadata", "embedding_metadata"] {
+            if !evidence.get(metadata_key).is_some_and(Value::is_object) {
+                reasons.push(format!("{key} {metadata_key} is malformed"));
+            }
+        }
+
+        let reported = evidence
+            .get("reported_energy")
+            .filter(|value| !value.is_null());
+        let recomputed = evidence
+            .get("recomputed_energy")
+            .filter(|value| !value.is_null());
+        if let (Some(reported), Some(recomputed)) = (reported, recomputed) {
+            match (reported.as_f64(), recomputed.as_f64()) {
+                (Some(reported), Some(recomputed)) => {
+                    if !reported.is_finite() || !recomputed.is_finite() {
+                        reasons.push(format!("{key} replay energy is not finite"));
+                    } else if (reported - recomputed).abs() > tolerance {
+                        reasons.push(format!("{key} replay energy mismatch"));
+                    }
+                }
+                _ => reasons.push(format!("{key} replay energy is malformed")),
+            }
+        }
+
+        let Some(artifact_hash) = evidence.get("artifact_hash").and_then(Value::as_str) else {
+            reasons.push(format!("{key} artifact hash is missing"));
+            continue;
+        };
+        let mut canonical_evidence = evidence_value.clone();
+        if let Some(object) = canonical_evidence.as_object_mut() {
+            object.remove("artifact_hash");
+        }
+        match stable_problem_hash(&canonical_evidence) {
+            Ok(recomputed_hash) if recomputed_hash == artifact_hash => {}
+            Ok(_) => reasons.push(format!("{key} artifact hash mismatch")),
+            Err(_) => reasons.push(format!(
+                "{key} artifact contains unsupported canonical JSON values"
+            )),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use noetheris_core::{CertificateConstraint, EnergyTerm, VersionMetadata};
+    use serde_json::{json, Value};
     use std::collections::BTreeMap;
 
     fn certificate(
@@ -196,10 +369,217 @@ mod tests {
         assert!(validation
             .reasons
             .iter()
-            .any(|reason| { reason.contains("computed contribution is not finite") }));
+            .any(|reason| { reason.contains("contains a non-finite contribution") }));
         assert!(validation
             .reasons
             .iter()
             .any(|reason| { reason == "total energy is not finite" }));
+    }
+    #[test]
+    fn recomputes_total_energy_from_term_operands() {
+        let certificate = certificate(
+            vec![
+                EnergyTerm {
+                    name: "first".to_string(),
+                    weight: 1.0,
+                    value: 1.0,
+                    contribution: 1.0 + 0.75e-9,
+                },
+                EnergyTerm {
+                    name: "second".to_string(),
+                    weight: 1.0,
+                    value: 1.0,
+                    contribution: 1.0 + 0.75e-9,
+                },
+            ],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+    }
+
+    #[test]
+    fn rejects_optional_metric_and_objective_mismatches() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.objective_value = Some(3.0);
+        certificate.residual_risk = Some(f64::INFINITY);
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation
+            .reasons
+            .contains(&"residual risk is not finite".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"objective value mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_invalid_tolerance_and_timestamp_strategy() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.timestamp_strategy = "wall-clock".to_string();
+
+        for tolerance in [f64::NAN, f64::INFINITY, -1.0] {
+            let validation =
+                validate_certificate_with_tolerance(&certificate, None, tolerance).unwrap();
+            assert_eq!(validation.status, VerificationStatus::Rejected);
+            assert!(validation
+                .reasons
+                .contains(&"tolerance must be finite and non-negative".to_string()));
+            assert!(validation
+                .reasons
+                .contains(&"timestamp strategy is not deterministic".to_string()));
+        }
+    }
+
+    fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v1",
+            "status": "verified",
+            "energy_recomputed": true,
+            "problem_hash": certificate.problem_hash,
+            "compiled_model_hash": "sha256:compiled",
+            "assignment_domain": {
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "solver_metadata": {"solver": "local_reference"},
+            "embedding_metadata": {
+                "embedding_status": "not_requested",
+                "embedding": null
+            },
+            "reported_energy": 2.0,
+            "recomputed_energy": 2.0,
+            "rejection_reasons": []
+        });
+        let artifact_hash = stable_problem_hash(&evidence).unwrap();
+        evidence["artifact_hash"] = Value::String(artifact_hash);
+        certificate.compiled_model_hash = Some("sha256:compiled".to_string());
+        certificate
+            .energy_breakdown
+            .insert("external_replay_artifact".to_string(), evidence);
+    }
+
+    #[test]
+    fn validates_external_replay_and_rejects_tampered_artifact_hash() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+
+        let mut tampered = certificate.clone();
+        tampered
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap()["artifact_hash"] = json!("sha256:tampered");
+        let validation = validate_certificate(&tampered, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation
+            .reasons
+            .contains(&"external_replay_artifact artifact hash mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_external_replay_assignment_domain_and_energy_mismatch() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+        let evidence = certificate
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        evidence["assignment_domain"]["missing_variables"] = json!(["x"]);
+        evidence["reported_energy"] = json!(3.0);
+        let mut canonical_evidence = evidence.clone();
+        canonical_evidence
+            .as_object_mut()
+            .unwrap()
+            .remove("artifact_hash");
+        evidence["artifact_hash"] = json!(stable_problem_hash(&canonical_evidence).unwrap());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact assignment domain has missing variables".to_string()
+        ));
+        assert!(validation
+            .reasons
+            .contains(&"external_replay_artifact replay energy mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_unsupported_certificate_schema_and_seed() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.certificate_version = "energy-certificate-v2".to_string();
+        certificate.version.schema = "energy-certificate-v2".to_string();
+        certificate.reproducibility_seed = 9_007_199_254_740_992;
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation
+            .reasons
+            .contains(&"unsupported certificate_version".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"unsupported version.schema".to_string()));
+        assert!(validation
+            .reasons
+            .contains(&"reproducibility_seed exceeds the JCS safe integer range".to_string()));
+    }
+    #[derive(serde::Deserialize)]
+    struct ValidationVector {
+        name: String,
+        input: EnergyCertificate,
+        expected_status: String,
+        expected_reasons: Vec<String>,
+    }
+
+    #[test]
+    fn matches_shared_certificate_validation_vectors() {
+        let fixtures: Vec<ValidationVector> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/certificate_validation_v1.json"
+        ))
+        .unwrap();
+
+        for fixture in fixtures {
+            let expected_status = match fixture.expected_status.as_str() {
+                "verified" => VerificationStatus::Verified,
+                "rejected" => VerificationStatus::Rejected,
+                other => panic!("unknown expected status {other} in {}", fixture.name),
+            };
+            let validation = validate_certificate(&fixture.input, None).unwrap();
+            assert_eq!(
+                validation.status, expected_status,
+                "validation status mismatch for {}",
+                fixture.name
+            );
+            assert_eq!(
+                validation.reasons, fixture.expected_reasons,
+                "validation reasons mismatch for {}",
+                fixture.name
+            );
+        }
     }
 }

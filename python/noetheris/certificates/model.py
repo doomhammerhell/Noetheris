@@ -438,6 +438,17 @@ def validate_certificate(
     if not math.isfinite(tolerance) or tolerance < 0:
         reasons.append("tolerance must be finite and non-negative")
         tolerance = 0.0
+    if cert.certificate_version != "energy-certificate-v1":
+        reasons.append("unsupported certificate_version")
+    if cert.version.get("schema") != "energy-certificate-v1":
+        reasons.append("unsupported version.schema")
+    if (
+        isinstance(cert.reproducibility_seed, bool)
+        or not isinstance(cert.reproducibility_seed, int)
+        or cert.reproducibility_seed < 0
+        or cert.reproducibility_seed > 9007199254740991
+    ):
+        reasons.append("reproducibility_seed exceeds the JCS safe integer range")
     if expected_problem_hash is not None and cert.problem_hash != expected_problem_hash:
         reasons.append("problem hash mismatch")
 
@@ -558,6 +569,13 @@ def _validate_external_replay_evidence(
         recomputed = evidence.get("recomputed_energy")
         try:
             if reported is not None and recomputed is not None:
+                if (
+                    isinstance(reported, bool)
+                    or not isinstance(reported, (int, float))
+                    or isinstance(recomputed, bool)
+                    or not isinstance(recomputed, (int, float))
+                ):
+                    raise TypeError("replay energies must be JSON numbers")
                 reported_value = float(reported)
                 recomputed_value = float(recomputed)
                 if not math.isfinite(reported_value) or not math.isfinite(recomputed_value):
