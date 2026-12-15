@@ -14,7 +14,7 @@ Noetheris canonical hashing uses the JSON Canonicalization Scheme (JCS), standar
 - Object properties are sorted recursively by their unescaped names, compared as unsigned UTF-16 code units. Array element order is preserved; objects inside arrays are canonicalized recursively.
 - Strings are emitted using the RFC 8785 escaping rules. Unicode code points are preserved as supplied; Unicode normalization is not performed.
 - Numbers use ECMAScript-compatible IEEE 754 binary64 serialization. Negative zero is serialized as `0`; exponent notation follows the RFC's ECMAScript rules.
-- NaN, positive/negative infinity, invalid Unicode, non-string object keys, and integers that cannot be represented safely in the JCS/I-JSON number domain are rejected. Applications requiring larger exact integers must encode them as strings under an explicit schema.
+- NaN, positive/negative infinity, invalid Unicode, non-string object keys, byte-buffer values, and integer JSON values outside the inclusive range [-(2^53 - 1), 2^53 - 1] are rejected. This deliberately applies the safe-integer restriction even to larger integer magnitudes that happen to be exactly representable as binary64, matching the Python `rfc8785` implementation. IEEE-754 float values remain governed by JCS binary64 serialization, including integral floats above that integer range. Applications requiring larger exact integers must encode them as strings under an explicit schema.
 - Explicit `null` is distinct from an omitted property. Canonicalization does not add, remove, or default schema fields. Producers must first agree on the same schema and field-presence rules.
 - SHA-256 is computed over the canonical UTF-8 bytes and rendered as `sha256:<lowercase-hex>`.
 
