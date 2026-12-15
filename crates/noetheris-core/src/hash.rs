@@ -170,6 +170,11 @@ mod tests {
 
     #[test]
     fn aligns_integer_and_key_domains_with_python_rfc8785() {
+        let safe_signed_wide_integer = 42_i128;
+        let safe_unsigned_wide_integer = 42_u128;
+        assert_eq!(canonical_json(&safe_signed_wide_integer).unwrap(), b"42");
+        assert_eq!(canonical_json(&safe_unsigned_wide_integer).unwrap(), b"42");
+
         let unsafe_integer = 9_007_199_254_740_992_u64;
         assert!(canonical_json(&unsafe_integer).is_err());
 
