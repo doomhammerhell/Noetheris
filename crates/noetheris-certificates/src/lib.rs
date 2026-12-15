@@ -428,14 +428,17 @@ mod tests {
         );
         certificate.timestamp_strategy = "wall-clock".to_string();
 
-        let validation = validate_certificate_with_tolerance(&certificate, None, f64::NAN).unwrap();
-        assert_eq!(validation.status, VerificationStatus::Rejected);
-        assert!(validation
-            .reasons
-            .contains(&"tolerance must be finite and non-negative".to_string()));
-        assert!(validation
-            .reasons
-            .contains(&"timestamp strategy is not deterministic".to_string()));
+        for tolerance in [f64::NAN, f64::INFINITY, -1.0] {
+            let validation =
+                validate_certificate_with_tolerance(&certificate, None, tolerance).unwrap();
+            assert_eq!(validation.status, VerificationStatus::Rejected);
+            assert!(validation
+                .reasons
+                .contains(&"tolerance must be finite and non-negative".to_string()));
+            assert!(validation
+                .reasons
+                .contains(&"timestamp strategy is not deterministic".to_string()));
+        }
     }
 
     fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
