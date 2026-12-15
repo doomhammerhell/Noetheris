@@ -137,17 +137,6 @@ pub fn validate_certificate_with_tolerance(
     Ok(CertificateValidation { status, reasons })
 }
 
-fn value_is_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
-        Value::String(value) => !value.is_empty(),
-        Value::Array(value) => !value.is_empty(),
-        Value::Object(value) => !value.is_empty(),
-    }
-}
-
 fn validate_external_replay_evidence(
     certificate: &EnergyCertificate,
     reasons: &mut Vec<String>,
