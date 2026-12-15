@@ -13,8 +13,12 @@ fn domain_error(message: &str) -> Result<()> {
 
 fn validate_number(number: &Number) -> Result<()> {
     match number {
-        Number::I8(_) | Number::U8(_) | Number::I16(_) | Number::U16(_)
-        | Number::I32(_) | Number::U32(_) => {}
+        Number::I8(_)
+        | Number::U8(_)
+        | Number::I16(_)
+        | Number::U16(_)
+        | Number::I32(_)
+        | Number::U32(_) => {}
         Number::I64(value) => {
             if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
                 return domain_error("integer outside Noetheris JCS safe integer range");
@@ -195,8 +199,8 @@ pub fn stable_problem_hash<T: Serialize>(problem: &T) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::Deserialize;
     use serde::ser::SerializeMap;
+    use serde::Deserialize;
     use serde_json::Value as JsonValue;
     use std::collections::BTreeMap;
 
