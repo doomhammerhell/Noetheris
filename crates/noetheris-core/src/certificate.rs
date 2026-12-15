@@ -1,4 +1,4 @@
-use crate::{stable_problem_hash, Result};
+use crate::{stable_problem_hash, NoetherisError, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -146,6 +146,26 @@ impl EnergyCertificate {
 
     /// Compute the certificate fingerprint over the shared RFC 8785 schema.
     pub fn fingerprint(&self) -> Result<String> {
+        if self.certificate_version != "energy-certificate-v1" {
+            return Err(NoetherisError::InvalidCertificate(
+                "unsupported certificate_version".to_string(),
+            ));
+        }
+        if self.timestamp_strategy != "deterministic-no-wall-clock" {
+            return Err(NoetherisError::InvalidCertificate(
+                "unsupported timestamp_strategy".to_string(),
+            ));
+        }
+        if self.version.schema != "energy-certificate-v1" {
+            return Err(NoetherisError::InvalidCertificate(
+                "unsupported version.schema".to_string(),
+            ));
+        }
+        if self.reproducibility_seed > serde_jcs::MAX_SAFE_INTEGER {
+            return Err(NoetherisError::InvalidCertificate(
+                "reproducibility_seed exceeds the JCS safe integer range".to_string(),
+            ));
+        }
         stable_problem_hash(self)
     }
 
