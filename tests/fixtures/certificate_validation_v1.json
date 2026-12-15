@@ -223,5 +223,77 @@
       "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
+  },
+  {
+    "name": "replay_status_compiled_hash_and_metadata_mismatch",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {
+        "external_replay_artifact": {
+          "schema": "noetheris.external_solver_replay.v1",
+          "status": "rejected",
+          "energy_recomputed": false,
+          "problem_hash": "sha256:validation",
+          "compiled_model_hash": "sha256:wrong",
+          "assignment_domain": {
+            "missing_variables": [],
+            "unknown_variables": [],
+            "invalid_value_variables": []
+          },
+          "solver_metadata": "invalid",
+          "embedding_metadata": {},
+          "reported_energy": 2,
+          "recomputed_energy": 2,
+          "rejection_reasons": [
+            "solver reported failure"
+          ],
+          "artifact_hash": "sha256:d6b74e86846b25f1510489c481d8f9f8ec2ad96879ddf0133412aee17650a683"
+        }
+      },
+      "input_file_hash": null,
+      "compiled_model_hash": "sha256:compiled",
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "rejected",
+    "expected_reasons": [
+      "external_replay_artifact evidence is not verified",
+      "external_replay_artifact energy was not recomputed",
+      "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact contains rejection reasons",
+      "external_replay_artifact solver_metadata is malformed",
+      "declared verification status is inconsistent"
+    ]
   }
 ]
