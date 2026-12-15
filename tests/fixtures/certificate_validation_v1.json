@@ -134,7 +134,7 @@
           "reported_energy": 3,
           "recomputed_energy": 2,
           "rejection_reasons": [],
-          "artifact_hash": "sha256:dfb93ce3fefa691e96cf5df565ca4dfac10ed257ba4a6af3e3bb32390ebc7feb"
+          "artifact_hash": "sha256:1f8ad2db8a6bd05e396bd8d70c0f7728a96ea1bca33aca9c963aaf726a992176"
         }
       },
       "input_file_hash": null,
