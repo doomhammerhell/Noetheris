@@ -101,10 +101,14 @@ mod tests {
         verification_status: VerificationStatus,
     ) -> EnergyCertificate {
         EnergyCertificate {
+            certificate_version: "energy-certificate-v1".to_string(),
+            repository_version: env!("CARGO_PKG_VERSION").to_string(),
+            problem_type: "structural_optimization".to_string(),
             problem_hash: "sha256:abc".to_string(),
             algorithm_name: "unit".to_string(),
             energy_model,
             selected_variables: BTreeMap::new(),
+            witness_assignment: BTreeMap::new(),
             satisfied_constraints: vec![CertificateConstraint {
                 name: "validity".to_string(),
                 satisfied: true,
@@ -112,8 +116,16 @@ mod tests {
             }],
             violated_constraints: vec![],
             total_energy,
+            objective_value: None,
+            energy_breakdown: BTreeMap::new(),
+            input_file_hash: None,
+            compiled_model_hash: None,
+            residual_risk: None,
+            proof_obligations: vec![],
             verification_status,
             reproducibility_seed: 1,
+            timestamp_strategy: "deterministic-no-wall-clock".to_string(),
+            reproducibility_metadata: BTreeMap::new(),
             version: VersionMetadata::default(),
         }
     }
