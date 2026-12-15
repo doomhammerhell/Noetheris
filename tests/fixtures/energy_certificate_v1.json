@@ -8,29 +8,61 @@
       "problem_hash": "sha256:problem",
       "algorithm_name": "exact_enumeration",
       "energy_model": [
-        {"name": "objective", "weight": 1.5, "value": 2.0, "contribution": 3.0}
+        {
+          "name": "objective",
+          "weight": 1.5,
+          "value": 2,
+          "contribution": 3
+        }
       ],
-      "selected_variables": {"x": true, "y": false},
-      "witness_assignment": {"selected_variable": "x", "path": ["x", "y"]},
+      "selected_variables": {
+        "x": true,
+        "y": false
+      },
+      "witness_assignment": {
+        "selected_variable": "x",
+        "path": [
+          "x",
+          "y"
+        ]
+      },
       "satisfied_constraints": [
-        {"name": "bounds", "satisfied": true, "detail": "all constraints satisfied"}
+        {
+          "name": "bounds",
+          "satisfied": true,
+          "detail": "all constraints satisfied"
+        }
       ],
       "violated_constraints": [],
-      "total_energy": 3.0,
-      "objective_value": 3.0,
-      "energy_breakdown": {"constant": 0.0, "linear": {"x": -1.5}},
+      "total_energy": 3,
+      "objective_value": 3,
+      "energy_breakdown": {
+        "constant": 0,
+        "linear": {
+          "x": -1.5
+        }
+      },
       "input_file_hash": null,
       "compiled_model_hash": "sha256:compiled",
       "residual_risk": 0.125,
-      "proof_obligations": ["recompute_problem_hash", "verify_energy"],
+      "proof_obligations": [
+        "recompute_problem_hash",
+        "verify_energy"
+      ],
       "verification_status": "verified",
       "reproducibility_seed": 42,
       "timestamp_strategy": "deterministic-no-wall-clock",
-      "reproducibility_metadata": {"seed": "42"},
-      "version": {"project": "noetheris", "version": "0.1.0", "schema": "energy-certificate-v1"}
+      "reproducibility_metadata": {
+        "seed": "42"
+      },
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
     },
-    "canonical": "{\"algorithm_name\":\"exact_enumeration\",\"certificate_version\":\"energy-certificate-v1\",\"compiled_model_hash\":\"sha256:compiled\",\"energy_breakdown\":{\"constant\":0,\"linear\":{\"x\":-1.5}},\"energy_model\":[{\"contribution\":3,\"name\":\"objective\",\"value\":2,\"weight\":1.5}],\"input_file_hash\":null,\"objective_value\":3,\"problem_hash\":\"sha256:problem\",\"problem_type\":\"structural_optimization\",\"proof_obligations\":[\"recompute_problem_hash\",\"verify_energy\"],\"reproducibility_metadata\":{\"seed\":\"42\"},\"reproducibility_seed\":42,\"repository_version\":\"0.1.0\",\"residual_risk\":0.125,\"satisfied_constraints\":[{\"detail\":\"all constraints satisfied\",\"name\":\"bounds\",\"satisfied\":true}],\"selected_variables\":{\"x\":true,\"y\":false},\"timestamp_strategy\":\"deterministic-no-wall-clock\",\"total_energy\":3,\"version\":{\"project\":\"noetheris\",\"schema\":\"energy-certificate-v1\",\"version\":\"0.1.0\"},\"verification_status\":\"verified\",\"violated_constraints\":[],\"witness_assignment\":{\"path\":[\"x\",\"y\"],\"selected_variable\":\"x\"}}",
-    "sha256": "e032226da7831409cd4be6c959af43daa05ab5b1649b04ab25013a2c34b2069d"
+    "canonical": "{\"algorithm_name\":\"exact_enumeration\",\"certificate_version\":\"energy-certificate-v1\",\"compiled_model_hash\":\"sha256:compiled\",\"energy_breakdown\":{\"constant\":0,\"linear\":{\"x\":-1.5}},\"energy_model\":[{\"contribution\":3,\"name\":\"objective\",\"value\":2,\"weight\":1.5}],\"input_file_hash\":null,\"objective_value\":3,\"problem_hash\":\"sha256:problem\",\"problem_type\":\"structural_optimization\",\"proof_obligations\":[\"recompute_problem_hash\",\"verify_energy\"],\"repository_version\":\"0.1.0\",\"reproducibility_metadata\":{\"seed\":\"42\"},\"reproducibility_seed\":42,\"residual_risk\":0.125,\"satisfied_constraints\":[{\"detail\":\"all constraints satisfied\",\"name\":\"bounds\",\"satisfied\":true}],\"selected_variables\":{\"x\":true,\"y\":false},\"timestamp_strategy\":\"deterministic-no-wall-clock\",\"total_energy\":3,\"version\":{\"project\":\"noetheris\",\"schema\":\"energy-certificate-v1\",\"version\":\"0.1.0\"},\"verification_status\":\"verified\",\"violated_constraints\":[],\"witness_assignment\":{\"path\":[\"x\",\"y\"],\"selected_variable\":\"x\"}}",
+    "sha256": "97baa495257e1e8a42e2efdba4bd07e7d1704d0f2c42b15b357fb3674602f50b"
   },
   {
     "name": "legacy_certificate_defaults",
@@ -38,19 +70,34 @@
       "problem_hash": "sha256:legacy",
       "algorithm_name": "legacy",
       "energy_model": [
-        {"name": "legacy", "weight": 1.0, "value": 2.0, "contribution": 2.0}
+        {
+          "name": "legacy",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
       ],
-      "selected_variables": {"x": true},
+      "selected_variables": {
+        "x": true
+      },
       "satisfied_constraints": [
-        {"name": "legacy_constraint", "satisfied": true, "detail": "legacy accepted"}
+        {
+          "name": "legacy_constraint",
+          "satisfied": true,
+          "detail": "legacy accepted"
+        }
       ],
       "violated_constraints": [],
-      "total_energy": 2.0,
+      "total_energy": 2,
       "verification_status": "verified",
       "reproducibility_seed": 7,
-      "version": {"project": "noetheris", "version": "0.1.0", "schema": "energy-certificate-v1"}
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
     },
-    "canonical": "{\"algorithm_name\":\"legacy\",\"certificate_version\":\"energy-certificate-v1\",\"compiled_model_hash\":null,\"energy_breakdown\":{},\"energy_model\":[{\"contribution\":2,\"name\":\"legacy\",\"value\":2,\"weight\":1}],\"input_file_hash\":null,\"objective_value\":null,\"problem_hash\":\"sha256:legacy\",\"problem_type\":\"structural_optimization\",\"proof_obligations\":[],\"reproducibility_metadata\":{},\"reproducibility_seed\":7,\"repository_version\":\"0.1.0\",\"residual_risk\":null,\"satisfied_constraints\":[{\"detail\":\"legacy accepted\",\"name\":\"legacy_constraint\",\"satisfied\":true}],\"selected_variables\":{\"x\":true},\"timestamp_strategy\":\"deterministic-no-wall-clock\",\"total_energy\":2,\"version\":{\"project\":\"noetheris\",\"schema\":\"energy-certificate-v1\",\"version\":\"0.1.0\"},\"verification_status\":\"verified\",\"violated_constraints\":[],\"witness_assignment\":{}}",
-    "sha256": "2d4e924977dbed06af83e81ac3646454b8c4bb16957537fec8bcba4ae3caf1fe"
+    "canonical": "{\"algorithm_name\":\"legacy\",\"certificate_version\":\"energy-certificate-v1\",\"compiled_model_hash\":null,\"energy_breakdown\":{},\"energy_model\":[{\"contribution\":2,\"name\":\"legacy\",\"value\":2,\"weight\":1}],\"input_file_hash\":null,\"objective_value\":null,\"problem_hash\":\"sha256:legacy\",\"problem_type\":\"structural_optimization\",\"proof_obligations\":[],\"repository_version\":\"0.1.0\",\"reproducibility_metadata\":{},\"reproducibility_seed\":7,\"residual_risk\":null,\"satisfied_constraints\":[{\"detail\":\"legacy accepted\",\"name\":\"legacy_constraint\",\"satisfied\":true}],\"selected_variables\":{\"x\":true},\"timestamp_strategy\":\"deterministic-no-wall-clock\",\"total_energy\":2,\"version\":{\"project\":\"noetheris\",\"schema\":\"energy-certificate-v1\",\"version\":\"0.1.0\"},\"verification_status\":\"verified\",\"violated_constraints\":[],\"witness_assignment\":{}}",
+    "sha256": "b03f8c4845818cad06b5d1eccf8320cf116cb74db7e2f5541ada4c653dc5601d"
   }
 ]
