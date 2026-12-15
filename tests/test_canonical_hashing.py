@@ -24,6 +24,7 @@ def test_shared_rfc8785_golden_vectors() -> None:
         float("nan"),
         float("inf"),
         float("-inf"),
+        2**53,
         2**53 + 1,
         {1: "non-string object key"},
     ],
@@ -31,3 +32,7 @@ def test_shared_rfc8785_golden_vectors() -> None:
 def test_canonicalization_rejects_values_outside_jcs_domain(value: object) -> None:
     with pytest.raises((TypeError, ValueError)):
         stable_problem_hash(value)
+
+
+def test_canonicalization_accepts_integral_float_above_safe_integer_range() -> None:
+    assert canonical_json(float(2**53)) == "9007199254740992"
