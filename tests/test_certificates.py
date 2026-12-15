@@ -358,4 +358,4 @@ def test_rust_and_python_certificate_validation_share_golden_vectors() -> None:
         certificate = EnergyCertificate.from_dict(fixture["input"])
         validation = validate_certificate(certificate)
         assert validation.status == fixture["expected_status"], fixture["name"]
-        assert validation.reasons == fixture["expected_reasons"], fixture["name"]
+        assert list(validation.reasons) == fixture["expected_reasons"], fixture["name"]
