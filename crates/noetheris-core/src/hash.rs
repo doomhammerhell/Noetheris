@@ -1,8 +1,9 @@
 use crate::Result;
 use serde::ser::Error as _;
 use serde::Serialize;
-use serde_value::Value as SerdeValue;
+use serde_content::{Data, Number, Serializer, Value};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 const JCS_MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 
@@ -10,55 +11,99 @@ fn domain_error(message: &str) -> Result<()> {
     Err(serde_json::Error::custom(message).into())
 }
 
-fn validate_json_domain(value: &SerdeValue) -> Result<()> {
-    match value {
-        SerdeValue::Bool(_) | SerdeValue::Char(_) | SerdeValue::String(_) | SerdeValue::Unit => {}
-        SerdeValue::U8(_) | SerdeValue::U16(_) | SerdeValue::U32(_) => {}
-        SerdeValue::U64(value) => {
-            if *value > JCS_MAX_SAFE_INTEGER {
-                return domain_error("integer outside Noetheris JCS safe integer range");
-            }
-        }
-        SerdeValue::I8(_) | SerdeValue::I16(_) | SerdeValue::I32(_) => {}
-        SerdeValue::I64(value) => {
+fn validate_number(number: &Number) -> Result<()> {
+    match number {
+        Number::I8(_) | Number::U8(_) | Number::I16(_) | Number::U16(_)
+        | Number::I32(_) | Number::U32(_) => {}
+        Number::I64(value) => {
             if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
                 return domain_error("integer outside Noetheris JCS safe integer range");
             }
         }
-        SerdeValue::F32(value) => {
+        Number::U64(value) => {
+            if *value > JCS_MAX_SAFE_INTEGER {
+                return domain_error("integer outside Noetheris JCS safe integer range");
+            }
+        }
+        Number::I128(value) => {
+            if value.unsigned_abs() > u128::from(JCS_MAX_SAFE_INTEGER) {
+                return domain_error("integer outside Noetheris JCS safe integer range");
+            }
+        }
+        Number::U128(value) => {
+            if *value > u128::from(JCS_MAX_SAFE_INTEGER) {
+                return domain_error("integer outside Noetheris JCS safe integer range");
+            }
+        }
+        Number::F32(value) => {
             if !value.is_finite() {
                 return domain_error("non-finite float is outside the JCS domain");
             }
         }
-        SerdeValue::F64(value) => {
+        Number::F64(value) => {
             if !value.is_finite() {
                 return domain_error("non-finite float is outside the JCS domain");
             }
         }
-        SerdeValue::Option(None) => {}
-        SerdeValue::Option(Some(value)) | SerdeValue::Newtype(value) => {
-            validate_json_domain(value)?;
-        }
-        SerdeValue::Seq(items) => {
-            for item in items {
-                validate_json_domain(item)?;
+        _ => return domain_error("unsupported numeric representation in JCS input"),
+    }
+    Ok(())
+}
+
+fn validate_data(data: &Data<'_>) -> Result<()> {
+    match data {
+        Data::Unit => {}
+        Data::NewType { value } => validate_json_domain(value)?,
+        Data::Tuple { values } => {
+            for value in values {
+                validate_json_domain(value)?;
             }
         }
-        SerdeValue::Map(properties) => {
-            for (key, item) in properties {
-                if !matches!(key, SerdeValue::String(_)) {
-                    return domain_error(
-                        "JSON object keys must be strings in the Noetheris JCS domain",
-                    );
+        Data::Struct { fields } => {
+            let mut keys = BTreeSet::new();
+            for (key, value) in fields {
+                if !keys.insert(key.as_ref()) {
+                    return domain_error("duplicate JSON object key");
                 }
-                validate_json_domain(item)?;
+                validate_json_domain(value)?;
             }
         }
-        SerdeValue::Bytes(_) => {
+    }
+    Ok(())
+}
+
+fn validate_json_domain(value: &Value<'_>) -> Result<()> {
+    match value {
+        Value::Unit | Value::Bool(_) | Value::Char(_) | Value::String(_) => {}
+        Value::Number(number) => validate_number(number)?,
+        Value::Bytes(_) => {
             return domain_error(
                 "byte buffers are not JSON values; encode them as an explicit array or string",
             );
         }
+        Value::Seq(items) | Value::Tuple(items) => {
+            for item in items {
+                validate_json_domain(item)?;
+            }
+        }
+        Value::Map(properties) => {
+            let mut keys = BTreeSet::new();
+            for (key, item) in properties {
+                let Value::String(name) = key else {
+                    return domain_error(
+                        "JSON object keys must be strings in the Noetheris JCS domain",
+                    );
+                };
+                if !keys.insert(name.as_ref()) {
+                    return domain_error("duplicate JSON object key");
+                }
+                validate_json_domain(item)?;
+            }
+        }
+        Value::Option(None) => {}
+        Value::Option(Some(value)) => validate_json_domain(value)?,
+        Value::Struct(structure) => validate_data(&structure.data)?,
+        Value::Enum(enumeration) => validate_data(&enumeration.data)?,
     }
     Ok(())
 }
@@ -74,9 +119,11 @@ pub fn canonical_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     // and unsupported serializer output before typed validation.
     let canonical = serde_jcs::to_vec(value)?;
 
-    // serde_value preserves the original key and integer types, unlike a JSON
-    // Value conversion that can coerce map keys into strings.
-    let typed_value = serde_value::to_value(value)
+    // serde_content preserves the original map-key and integer types,
+    // including i128/u128, instead of normalizing them into JSON strings.
+    let typed_value = Serializer::new()
+        .human_readable()
+        .serialize(value)
         .map_err(|error| serde_json::Error::custom(error.to_string()))?;
     validate_json_domain(&typed_value)?;
 
@@ -104,15 +151,26 @@ pub fn stable_problem_hash<T: Serialize>(problem: &T) -> Result<String> {
 mod tests {
     use super::*;
     use serde::Deserialize;
-    use serde_json::Value;
+    use serde_json::Value as JsonValue;
     use std::collections::BTreeMap;
 
     #[derive(Deserialize)]
     struct GoldenVector {
         name: String,
-        input: Value,
+        input: JsonValue,
         canonical: String,
         sha256: String,
+    }
+
+    struct ByteBuffer<'a>(&'a [u8]);
+
+    impl serde::Serialize for ByteBuffer<'_> {
+        fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            serializer.serialize_bytes(self.0)
+        }
     }
 
     #[test]
@@ -155,17 +213,6 @@ mod tests {
         let value = f64::NAN;
         assert!(canonical_json(&value).is_err());
         assert!(stable_problem_hash(&value).is_err());
-    }
-
-    struct ByteBuffer<'a>(&'a [u8]);
-
-    impl serde::Serialize for ByteBuffer<'_> {
-        fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-        where
-            S: serde::Serializer,
-        {
-            serializer.serialize_bytes(self.0)
-        }
     }
 
     #[test]
