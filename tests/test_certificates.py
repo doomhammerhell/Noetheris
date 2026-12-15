@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from noetheris.certificates import (
@@ -231,3 +232,117 @@ def test_certificate_rejects_non_finite_external_replay_energy() -> None:
     validation = validate_certificate(certificate)
     assert validation.status == "rejected"
     assert "external_replay_artifact replay energy is not finite" in validation.reasons
+
+def test_certificate_validation_rejects_schema_markers_and_unsafe_seed() -> None:
+    certificate = make_certificate(
+        problem={"kind": "schema-validation"},
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("path", 1.0, 2.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
+        reproducibility_seed=1,
+    )
+
+    invalid_version = replace(certificate, certificate_version="energy-certificate-v2")
+    assert "unsupported certificate_version" in validate_certificate(invalid_version).reasons
+
+    invalid_schema = replace(
+        certificate,
+        version={**certificate.version, "schema": "energy-certificate-v2"},
+    )
+    assert "unsupported version.schema" in validate_certificate(invalid_schema).reasons
+
+    unsafe_seed = replace(certificate, reproducibility_seed=9007199254740992)
+    assert (
+        "reproducibility_seed exceeds the JCS safe integer range"
+        in validate_certificate(unsafe_seed).reasons
+    )
+
+
+def test_certificate_total_energy_recomputes_from_term_operands() -> None:
+    certificate = make_certificate(
+        problem={"kind": "operand-recomputation"},
+        algorithm_name="unit",
+        energy_terms=(
+            EnergyTerm("first", 1.0, 1.0, declared_contribution=1.0 + 0.75e-9),
+            EnergyTerm("second", 1.0, 1.0, declared_contribution=1.0 + 0.75e-9),
+        ),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
+        reproducibility_seed=1,
+    )
+    assert validate_certificate(certificate).status == "verified"
+
+
+def test_certificate_replay_validation_rejects_assignment_and_energy_mismatches() -> None:
+    problem = {"kind": "external-replay-domain"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash="sha256:compiled",
+        model=QuboModel(variables=["x"], linear={"x": -1.0}),
+        variable_metadata={"x": "unit"},
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+        solver_metadata={"solver": "local_reference"},
+    )
+    replay["assignment_domain"]["missing_variables"] = ["x"]
+    replay["reported_energy"] = 0.0
+    replay["recomputed_energy"] = -1.0
+    replay.pop("artifact_hash")
+    replay["artifact_hash"] = stable_problem_hash(replay)
+
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact assignment domain has missing variables" in validation.reasons
+    assert "external_replay_artifact replay energy mismatch" in validation.reasons
+
+
+def test_certificate_replay_energy_rejects_boolean_values() -> None:
+    problem = {"kind": "external-replay-bool-energy"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash="sha256:compiled",
+        model=QuboModel(variables=["x"], linear={"x": -1.0}),
+        variable_metadata={"x": "unit"},
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay["reported_energy"] = True
+    replay.pop("artifact_hash")
+    replay["artifact_hash"] = stable_problem_hash(replay)
+
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact replay energy is malformed" in validation.reasons
