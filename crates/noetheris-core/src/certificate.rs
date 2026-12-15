@@ -290,5 +290,4 @@ mod tests {
         certificate.timestamp_strategy = "wall-clock".to_string();
         assert!(certificate.fingerprint().is_err());
     }
-
 }
