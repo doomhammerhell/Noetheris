@@ -17,4 +17,23 @@
     "canonical": "{\"large\":1e+30,\"negative_zero\":0,\"smallest\":5e-324,\"threshold\":0.000001,\"whole\":1}",
     "sha256": "3481d33ed81860109d0bda827fcccc589a256262aa14adf899b34b4facb619a1"
   }
+,
+  {
+    "name": "utf16_property_name_ordering",
+    "input": {"\\uE000":"private-use","\\uD7FF":"pre-surrogate","😀":"supplementary"},
+    "canonical": "{\"퟿\":\"pre-surrogate\",\"😀\":\"supplementary\",\"\":\"private-use\"}",
+    "sha256": "f58cd13960bb592f185502a901205c58ee917845b48070c4c226daa245947646"
+  },
+  {
+    "name": "ecmascript_exponent_thresholds",
+    "input": {"a":1e-7,"b":1e20,"c":1e21,"d":1e-6},
+    "canonical": "{\"a\":1e-7,\"b\":100000000000000000000,\"c\":1e+21,\"d\":0.000001}",
+    "sha256": "39510c501764ecdefe98e49f4b43e3e7786568edc9c0694efb103c432ae9949c"
+  },
+  {
+    "name": "safe_integer_boundary_and_integral_float",
+    "input": {"safe_integer":9007199254740991,"float_above":9007199254740992.0},
+    "canonical": "{\"float_above\":9007199254740992,\"safe_integer\":9007199254740991}",
+    "sha256": "0cffdba3cd1abdf439aa02d54f5bb725faa86020246fdc549a441ba6954d8a1d"
+  }
 ]
