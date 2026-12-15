@@ -6,6 +6,7 @@ from pathlib import Path
 
 from noetheris.certificates import (
     CertificateConstraint,
+    EnergyCertificate,
     EnergyTerm,
     certificate_fingerprint,
     make_certificate,
@@ -346,3 +347,15 @@ def test_certificate_replay_energy_rejects_boolean_values() -> None:
     validation = validate_certificate(certificate)
     assert validation.status == "rejected"
     assert "external_replay_artifact replay energy is malformed" in validation.reasons
+
+def test_rust_and_python_certificate_validation_share_golden_vectors() -> None:
+    fixtures = json.loads(
+        (ROOT / "tests" / "fixtures" / "certificate_validation_v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for fixture in fixtures:
+        certificate = EnergyCertificate.from_dict(fixture["input"])
+        validation = validate_certificate(certificate)
+        assert validation.status == fixture["expected_status"], fixture["name"]
+        assert validation.reasons == fixture["expected_reasons"], fixture["name"]
