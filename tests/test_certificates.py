@@ -189,7 +189,8 @@ def test_certificate_rejects_non_finite_totals_and_optional_metrics() -> None:
     assert "total energy is not finite" in validation.reasons
 
 
-def test_certificate_rejects_non_finite_tolerance() -> None:
+@pytest.mark.parametrize("tolerance", [float("nan"), float("inf"), -1.0])
+def test_certificate_rejects_non_finite_or_negative_tolerance(tolerance: float) -> None:
     certificate = make_certificate(
         problem={"kind": "invalid-tolerance"},
         algorithm_name="unit",
@@ -198,7 +199,7 @@ def test_certificate_rejects_non_finite_tolerance() -> None:
         satisfied_constraints=(CertificateConstraint("validity", True, "accepted"),),
         reproducibility_seed=1,
     )
-    validation = validate_certificate(certificate, tolerance=float("nan"))
+    validation = validate_certificate(certificate, tolerance=tolerance)
     assert validation.status == "rejected"
     assert "tolerance must be finite and non-negative" in validation.reasons
 
