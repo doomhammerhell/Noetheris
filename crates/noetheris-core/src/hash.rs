@@ -22,9 +22,7 @@ fn validate_json_domain(value: &SerdeValue) -> Result<()> {
         SerdeValue::I8(_) | SerdeValue::I16(_) | SerdeValue::I32(_) => {}
         SerdeValue::I64(value) => {
             if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
-                return domain_error(
-                    "integer outside Noetheris JCS safe integer range",
-                );
+                return domain_error("integer outside Noetheris JCS safe integer range");
             }
         }
         SerdeValue::F32(value) => {
