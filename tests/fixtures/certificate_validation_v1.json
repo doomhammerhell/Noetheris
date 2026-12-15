@@ -1,0 +1,227 @@
+[
+  {
+    "name": "valid_basic",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {},
+      "input_file_hash": null,
+      "compiled_model_hash": null,
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "verified",
+    "expected_reasons": []
+  },
+  {
+    "name": "objective_value_mismatch",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 3,
+      "energy_breakdown": {},
+      "input_file_hash": null,
+      "compiled_model_hash": null,
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "rejected",
+    "expected_reasons": [
+      "objective value mismatch"
+    ]
+  },
+  {
+    "name": "replay_assignment_and_energy_mismatch",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {
+        "external_replay_artifact": {
+          "schema": "noetheris.external_solver_replay.v1",
+          "status": "verified",
+          "energy_recomputed": true,
+          "problem_hash": "sha256:validation",
+          "compiled_model_hash": "sha256:compiled",
+          "assignment_domain": {
+            "missing_variables": [
+              "x"
+            ],
+            "unknown_variables": [],
+            "invalid_value_variables": []
+          },
+          "solver_metadata": {},
+          "embedding_metadata": {},
+          "reported_energy": 3,
+          "recomputed_energy": 2,
+          "rejection_reasons": [],
+          "artifact_hash": "sha256:dfb93ce3fefa691e96cf5df565ca4dfac10ed257ba4a6af3e3bb32390ebc7feb"
+        }
+      },
+      "input_file_hash": null,
+      "compiled_model_hash": "sha256:compiled",
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "rejected",
+    "expected_reasons": [
+      "external_replay_artifact assignment domain has missing variables",
+      "external_replay_artifact replay energy mismatch",
+      "declared verification status is inconsistent"
+    ]
+  },
+  {
+    "name": "replay_artifact_hash_mismatch",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {
+        "external_replay_artifact": {
+          "schema": "noetheris.external_solver_replay.v1",
+          "status": "verified",
+          "energy_recomputed": true,
+          "problem_hash": "sha256:validation",
+          "compiled_model_hash": "sha256:compiled",
+          "assignment_domain": {
+            "missing_variables": [],
+            "unknown_variables": [],
+            "invalid_value_variables": []
+          },
+          "solver_metadata": {},
+          "embedding_metadata": {},
+          "reported_energy": 2,
+          "recomputed_energy": 2,
+          "rejection_reasons": [],
+          "artifact_hash": "sha256:tampered"
+        }
+      },
+      "input_file_hash": null,
+      "compiled_model_hash": "sha256:compiled",
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "rejected",
+    "expected_reasons": [
+      "external_replay_artifact artifact hash mismatch",
+      "declared verification status is inconsistent"
+    ]
+  }
+]
