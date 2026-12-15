@@ -545,4 +545,39 @@ mod tests {
             .reasons
             .contains(&"reproducibility_seed exceeds the JCS safe integer range".to_string()));
     }
+    #[derive(serde::Deserialize)]
+    struct ValidationVector {
+        name: String,
+        input: EnergyCertificate,
+        expected_status: String,
+        expected_reasons: Vec<String>,
+    }
+
+    #[test]
+    fn matches_shared_certificate_validation_vectors() {
+        let fixtures: Vec<ValidationVector> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/certificate_validation_v1.json"
+        ))
+        .unwrap();
+
+        for fixture in fixtures {
+            let expected_status = match fixture.expected_status.as_str() {
+                "verified" => VerificationStatus::Verified,
+                "rejected" => VerificationStatus::Rejected,
+                other => panic!("unknown expected status {other} in {}", fixture.name),
+            };
+            let validation = validate_certificate(&fixture.input, None).unwrap();
+            assert_eq!(
+                validation.status, expected_status,
+                "validation status mismatch for {}",
+                fixture.name
+            );
+            assert_eq!(
+                validation.reasons, fixture.expected_reasons,
+                "validation reasons mismatch for {}",
+                fixture.name
+            );
+        }
+    }
+
 }
