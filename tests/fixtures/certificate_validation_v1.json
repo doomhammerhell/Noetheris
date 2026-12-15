@@ -267,7 +267,10 @@
           "reported_energy": 2,
           "recomputed_energy": 2,
           "rejection_reasons": [
-            "solver reported failure"
+            {
+              "code": "solver_reported_failure",
+              "detail": "solver reported failure"
+            }
           ],
           "artifact_hash": "sha256:d6b74e86846b25f1510489c481d8f9f8ec2ad96879ddf0133412aee17650a683"
         }
