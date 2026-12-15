@@ -175,11 +175,13 @@ class EnergyCertificate:
             ),
             energy_breakdown=dict(value.get("energy_breakdown", {})),
             input_file_hash=(
-                str(value["input_file_hash"]) if value.get("input_file_hash") else None
+                str(value["input_file_hash"])
+                if value.get("input_file_hash") is not None
+                else None
             ),
             compiled_model_hash=(
                 str(value["compiled_model_hash"])
-                if value.get("compiled_model_hash")
+                if value.get("compiled_model_hash") is not None
                 else None
             ),
             residual_risk=(
