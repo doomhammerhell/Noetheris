@@ -1,7 +1,7 @@
 use crate::Result;
 use serde::ser::Error as _;
 use serde::Serialize;
-use serde_content::{Data, Number, Serializer, Value};
+use serde_content::{Data, Enum, Number, Serializer, Struct, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
@@ -13,12 +13,8 @@ fn domain_error(message: &str) -> Result<()> {
 
 fn validate_number(number: &Number) -> Result<()> {
     match number {
-        Number::I8(_)
-        | Number::U8(_)
-        | Number::I16(_)
-        | Number::U16(_)
-        | Number::I32(_)
-        | Number::U32(_) => {}
+        Number::I8(_) | Number::U8(_) | Number::I16(_) | Number::U16(_)
+        | Number::I32(_) | Number::U32(_) => {}
         Number::I64(value) => {
             if value.unsigned_abs() > JCS_MAX_SAFE_INTEGER {
                 return domain_error("integer outside Noetheris JCS safe integer range");
@@ -112,6 +108,62 @@ fn validate_json_domain(value: &Value<'_>) -> Result<()> {
     Ok(())
 }
 
+fn normalize_data(data: Data<'static>) -> Data<'static> {
+    match data {
+        Data::Unit => Data::Unit,
+        Data::NewType { value } => Data::NewType {
+            value: normalize_value(value),
+        },
+        Data::Tuple { values } => Data::Tuple {
+            values: values.into_iter().map(normalize_value).collect(),
+        },
+        Data::Struct { fields } => Data::Struct {
+            fields: fields
+                .into_iter()
+                .map(|(key, value)| (key, normalize_value(value)))
+                .collect(),
+        },
+    }
+}
+
+fn normalize_value(value: Value<'static>) -> Value<'static> {
+    match value {
+        Value::Number(Number::I128(value)) => Value::Number(Number::I64(value as i64)),
+        Value::Number(Number::U128(value)) => Value::Number(Number::U64(value as u64)),
+        Value::Seq(items) => Value::Seq(items.into_iter().map(normalize_value).collect()),
+        Value::Tuple(items) => Value::Tuple(items.into_iter().map(normalize_value).collect()),
+        Value::Map(properties) => Value::Map(
+            properties
+                .into_iter()
+                .map(|(key, value)| (normalize_value(key), normalize_value(value)))
+                .collect(),
+        ),
+        Value::Option(Some(value)) => Value::Option(Some(Box::new(normalize_value(*value)))),
+        Value::Struct(structure) => {
+            let Struct { name, data } = *structure;
+            Value::Struct(Box::new(Struct {
+                name,
+                data: normalize_data(data),
+            }))
+        }
+        Value::Enum(enumeration) => {
+            let Enum {
+                name,
+                variant_index,
+                variant,
+                data,
+            } = *enumeration;
+            Value::Enum(Box::new(Enum {
+                name,
+                variant_index,
+                variant,
+                data: normalize_data(data),
+            }))
+        }
+        other => other,
+    }
+}
+
 /// Serialize a value using RFC 8785 JSON Canonicalization Scheme.
 ///
 /// Noetheris narrows integer inputs to the interoperable safe-integer range
@@ -119,29 +171,18 @@ fn validate_json_domain(value: &Value<'_>) -> Result<()> {
 /// the full JCS binary64 domain. Object keys must be strings and byte buffers
 /// are rejected rather than silently converted to arrays.
 pub fn canonical_json<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    // Serialize directly first so serde_jcs can reject duplicate object keys
-    // and unsupported serializer output before typed validation.
-    let canonical = serde_jcs::to_vec(value)?;
-
-    // serde_content preserves the original map-key and integer types,
-    // including i128/u128, instead of normalizing them into JSON strings.
+    // Capture the Serde data model before JSON serialization so that i128/u128,
+    // non-string keys, duplicate map entries, and byte buffers remain visible.
     let typed_value = Serializer::new()
         .human_readable()
         .serialize(value)
         .map_err(|error| serde_json::Error::custom(error.to_string()))?;
     validate_json_domain(&typed_value)?;
 
-    // Ensure the Serialize implementation is deterministic across the two
-    // passes required for domain validation.
-    let validated_canonical = serde_jcs::to_vec(&typed_value)?;
-    if canonical != validated_canonical {
-        return Err(serde_json::Error::custom(
-            "value serialization changed during canonicalization",
-        )
-        .into());
-    }
-
-    Ok(canonical)
+    // serde_jcs delegates i128/u128 serialization to unsupported serializer
+    // methods. Values proven safe above are normalized to i64/u64 first.
+    let normalized = normalize_value(typed_value.into_owned());
+    Ok(serde_jcs::to_vec(&normalized)?)
 }
 
 /// Compute a SHA-256 fingerprint over RFC 8785 canonical JSON bytes.
@@ -155,6 +196,7 @@ pub fn stable_problem_hash<T: Serialize>(problem: &T) -> Result<String> {
 mod tests {
     use super::*;
     use serde::Deserialize;
+    use serde::ser::SerializeMap;
     use serde_json::Value as JsonValue;
     use std::collections::BTreeMap;
 
@@ -174,6 +216,20 @@ mod tests {
             S: serde::Serializer,
         {
             serializer.serialize_bytes(self.0)
+        }
+    }
+
+    struct DuplicateKeyMap;
+
+    impl serde::Serialize for DuplicateKeyMap {
+        fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            let mut map = serializer.serialize_map(Some(2))?;
+            map.serialize_entry("duplicate", &1_u8)?;
+            map.serialize_entry("duplicate", &2_u8)?;
+            map.end()
         }
     }
 
@@ -226,7 +282,11 @@ mod tests {
         assert_eq!(canonical_json(&safe_signed_wide_integer).unwrap(), b"42");
         assert_eq!(canonical_json(&safe_unsigned_wide_integer).unwrap(), b"42");
 
+        let unsafe_signed_wide_integer = 9_007_199_254_740_992_i128;
+        let unsafe_unsigned_wide_integer = 9_007_199_254_740_992_u128;
         let unsafe_integer = 9_007_199_254_740_992_u64;
+        assert!(canonical_json(&unsafe_signed_wide_integer).is_err());
+        assert!(canonical_json(&unsafe_unsigned_wide_integer).is_err());
         assert!(canonical_json(&unsafe_integer).is_err());
 
         let exactly_representable_float = 9_007_199_254_740_992_f64;
@@ -240,5 +300,6 @@ mod tests {
         assert!(canonical_json(&non_string_keys).is_err());
 
         assert!(canonical_json(&ByteBuffer(b"binary payload")).is_err());
+        assert!(canonical_json(&DuplicateKeyMap).is_err());
     }
 }
