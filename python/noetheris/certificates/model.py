@@ -2,18 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping as RuntimeMapping
 from dataclasses import dataclass, field
-import hashlib
 import json
 import math
+
+import rfc8785
 from typing import Any, Mapping
 
 
 def canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    """Return RFC 8785 canonical JSON as a Unicode string."""
+    return rfc8785.dumps(value).decode("utf-8")
 
 
 def stable_problem_hash(value: Any) -> str:
-    encoded = canonical_json(value).encode("utf-8")
+    """Hash RFC 8785 canonical UTF-8 bytes with SHA-256."""
+    import hashlib
+
+    encoded = rfc8785.dumps(value)
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
