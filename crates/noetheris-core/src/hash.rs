@@ -20,10 +20,7 @@ fn reject_unsafe_integer(number: &Number) -> Result<()> {
     if safe {
         Ok(())
     } else {
-        Err(serde_json::Error::custom(
-            "integer outside Noetheris JCS safe integer range",
-        )
-        .into())
+        Err(serde_json::Error::custom("integer outside Noetheris JCS safe integer range").into())
     }
 }
 
