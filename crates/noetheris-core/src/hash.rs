@@ -161,6 +161,17 @@ mod tests {
         assert!(stable_problem_hash(&value).is_err());
     }
 
+    struct ByteBuffer<'a>(&'a [u8]);
+
+    impl serde::Serialize for ByteBuffer<'_> {
+        fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer,
+        {
+            serializer.serialize_bytes(self.0)
+        }
+    }
+
     #[test]
     fn aligns_integer_and_key_domains_with_python_rfc8785() {
         let unsafe_integer = 9_007_199_254_740_992_u64;
@@ -176,6 +187,6 @@ mod tests {
         non_string_keys.insert(1_i32, "value");
         assert!(canonical_json(&non_string_keys).is_err());
 
-        assert!(canonical_json(&b"binary payload".as_slice()).is_err());
+        assert!(canonical_json(&ByteBuffer(b"binary payload")).is_err());
     }
 }
