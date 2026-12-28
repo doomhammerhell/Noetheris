@@ -334,42 +334,35 @@ fn validate_external_replay_evidence(
         let energy = evidence.get("energy").and_then(Value::as_f64);
         let energy_difference = evidence.get("energy_difference").and_then(Value::as_f64);
         let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
-        match (
-            reported,
-            recomputed,
-            energy,
-            energy_difference,
-            replay_tolerance,
-        ) {
-            (
-                Some(reported),
-                Some(recomputed),
-                Some(energy),
-                Some(difference),
-                Some(replay_tol),
-            ) => {
-                if !replay_tol.is_finite() || replay_tol < 0.0 {
-                    reasons.push(format!("{key} replay tolerance is malformed"));
-                } else if !reported.is_finite()
-                    || !recomputed.is_finite()
-                    || !energy.is_finite()
-                    || !difference.is_finite()
-                {
-                    reasons.push(format!("{key} replay energy is not finite"));
-                } else {
-                    let effective_tolerance = tolerance.min(replay_tol);
-                    if (reported - recomputed).abs() > effective_tolerance {
-                        reasons.push(format!("{key} replay energy mismatch"));
-                    }
-                    if (energy - recomputed).abs() > effective_tolerance {
-                        reasons.push(format!("{key} replay energy value mismatch"));
-                    }
-                    if (difference - (reported - recomputed)).abs() > effective_tolerance {
-                        reasons.push(format!("{key} replay energy difference mismatch"));
-                    }
-                }
+        let numeric_values = [reported, recomputed, energy, energy_difference];
+        let numeric_values_present = numeric_values.iter().all(Option::is_some);
+        let numeric_values_finite = numeric_values.iter().flatten().all(|value| value.is_finite());
+        if !numeric_values_present {
+            reasons.push(format!("{key} replay energy is malformed"));
+        } else if !numeric_values_finite {
+            reasons.push(format!("{key} replay energy is not finite"));
+        }
+
+        let replay_tolerance_valid =
+            replay_tolerance.is_some_and(|value| value.is_finite() && value >= 0.0);
+        if !replay_tolerance_valid {
+            reasons.push(format!("{key} replay tolerance is malformed"));
+        } else if numeric_values_present && numeric_values_finite {
+            let reported = reported.expect("checked numeric value");
+            let recomputed = recomputed.expect("checked numeric value");
+            let energy = energy.expect("checked numeric value");
+            let difference = energy_difference.expect("checked numeric value");
+            let replay_tol = replay_tolerance.expect("checked replay tolerance");
+            let effective_tolerance = tolerance.min(replay_tol);
+            if (reported - recomputed).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy mismatch"));
             }
-            _ => reasons.push(format!("{key} replay energy is malformed")),
+            if (energy - recomputed).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy value mismatch"));
+            }
+            if (difference - (reported - recomputed)).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy difference mismatch"));
+            }
         }
 
         let Some(artifact_hash) = evidence.get("artifact_hash").and_then(Value::as_str) else {
@@ -573,23 +566,36 @@ mod tests {
     fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
         let mut evidence = json!({
             "schema": "noetheris.external_solver_replay.v1",
+            "candidate_id": "sha256:candidate",
             "status": "verified",
-            "energy_recomputed": true,
             "problem_hash": certificate.problem_hash,
+            "submitted_problem_hash": certificate.problem_hash,
             "compiled_model_hash": "sha256:compiled",
+            "submitted_compiled_model_hash": "sha256:compiled",
             "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
                 "missing_variables": [],
                 "unknown_variables": [],
                 "invalid_value_variables": []
             },
+            "assignment": {"x": true},
+            "reported_energy": 2.0,
+            "recomputed_energy": 2.0,
+            "energy": 2.0,
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "external solver output is an untrusted witness until deterministic local replay verifies hashes, domain, and energy",
+            "verification_authority": "noetheris.local_replay",
             "solver_metadata": {"solver": "local_reference"},
             "embedding_metadata": {
                 "embedding_status": "not_requested",
                 "embedding": null
-            },
-            "reported_energy": 2.0,
-            "recomputed_energy": 2.0,
-            "rejection_reasons": []
+            }
         });
         let artifact_hash = stable_problem_hash(&evidence).unwrap();
         evidence["artifact_hash"] = Value::String(artifact_hash);
