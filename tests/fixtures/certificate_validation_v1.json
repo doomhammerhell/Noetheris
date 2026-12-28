@@ -44,6 +44,93 @@
     "expected_reasons": []
   },
   {
+    "name": "valid_complete_external_replay",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {
+        "external_replay_artifact": {
+          "schema": "noetheris.external_solver_replay.v1",
+          "candidate_id": "candidate:fixture-valid",
+          "status": "verified",
+          "problem_hash": "sha256:validation",
+          "submitted_problem_hash": "sha256:validation",
+          "compiled_model_hash": "sha256:compiled",
+          "submitted_compiled_model_hash": "sha256:compiled",
+          "assignment_domain": {
+            "vartype": "BINARY",
+            "expected_variables": [
+              "x"
+            ],
+            "provided_variables": [
+              "x"
+            ],
+            "missing_variables": [],
+            "unknown_variables": [],
+            "invalid_value_variables": []
+          },
+          "assignment": {
+            "x": true
+          },
+          "reported_energy": 2,
+          "recomputed_energy": 2,
+          "energy": 2,
+          "energy_difference": 0,
+          "energy_recomputed": true,
+          "tolerance": 0,
+          "rejection_reasons": [],
+          "reasons": [],
+          "solver_boundary": "external solver output is an untrusted witness until deterministic local replay verifies hashes, domain, and energy",
+          "verification_authority": "noetheris.local_replay",
+          "solver_metadata": {
+            "solver": "fixture"
+          },
+          "embedding_metadata": {
+            "embedding_status": "not_requested",
+            "embedding": null
+          },
+          "artifact_hash": "sha256:e6d46286356483c6fa9e1f336710ca2363b1253bcf89c699d4aaccb06133e6ad"
+        }
+      },
+      "input_file_hash": null,
+      "compiled_model_hash": "sha256:compiled",
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "verified",
+    "expected_reasons": []
+  },
+  {
     "name": "objective_value_mismatch",
     "input": {
       "certificate_version": "energy-certificate-v1",
