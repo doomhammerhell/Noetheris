@@ -153,8 +153,19 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact problem hash mismatch",
+      "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
       "external_replay_artifact assignment domain has missing variables",
-      "external_replay_artifact replay energy mismatch",
+      "external_replay_artifact assignment is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
       "declared verification status is inconsistent"
     ]
   },
@@ -220,6 +231,18 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact problem hash mismatch",
+      "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
+      "external_replay_artifact assignment is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
       "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
@@ -293,9 +316,20 @@
     "expected_reasons": [
       "external_replay_artifact evidence is not verified",
       "external_replay_artifact energy was not recomputed",
+      "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
       "external_replay_artifact contains rejection reasons",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
+      "external_replay_artifact assignment is malformed",
       "external_replay_artifact solver_metadata is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
       "declared verification status is inconsistent"
     ]
   }
