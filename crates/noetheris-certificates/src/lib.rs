@@ -336,7 +336,10 @@ fn validate_external_replay_evidence(
         let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
         let numeric_values = [reported, recomputed, energy, energy_difference];
         let numeric_values_present = numeric_values.iter().all(Option::is_some);
-        let numeric_values_finite = numeric_values.iter().flatten().all(|value| value.is_finite());
+        let numeric_values_finite = numeric_values
+            .iter()
+            .flatten()
+            .all(|value| value.is_finite());
         if !numeric_values_present {
             reasons.push(format!("{key} replay energy is malformed"));
         } else if !numeric_values_finite {
