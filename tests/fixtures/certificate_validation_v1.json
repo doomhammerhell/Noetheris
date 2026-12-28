@@ -417,6 +417,7 @@
       "external_replay_artifact solver_metadata is malformed",
       "external_replay_artifact replay energy is malformed",
       "external_replay_artifact replay tolerance is malformed",
+      "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
   }
