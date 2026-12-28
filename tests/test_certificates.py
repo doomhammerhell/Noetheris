@@ -237,6 +237,57 @@ def test_certificate_rejects_non_finite_external_replay_energy() -> None:
     assert validation.status == "rejected"
     assert "external_replay_artifact replay energy is not finite" in validation.reasons
 
+@pytest.mark.parametrize(
+    ("field", "value", "expected_reason"),
+    [
+        (
+            "reported_energy",
+            10**400,
+            "external_replay_artifact replay energy is not finite",
+        ),
+        (
+            "tolerance",
+            10**400,
+            "external_replay_artifact replay tolerance is malformed",
+        ),
+    ],
+)
+def test_external_replay_rejects_unrepresentable_integers_without_raising(
+    field: str, value: int, expected_reason: str
+) -> None:
+    problem = {"kind": "external-replay-unrepresentable-integer"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash="sha256:compiled",
+        model=QuboModel(variables=["x"], linear={"x": -1.0}),
+        variable_metadata={"x": "unit"},
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay[field] = value
+    replay["artifact_hash"] = None
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert expected_reason in validation.reasons
+
+
 def test_certificate_validation_rejects_schema_markers_and_unsafe_seed() -> None:
     certificate = make_certificate(
         problem={"kind": "schema-validation"},

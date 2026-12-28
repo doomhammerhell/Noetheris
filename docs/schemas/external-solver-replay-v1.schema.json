@@ -66,15 +66,19 @@
       ],
       "properties": {
         "vartype": {"const": "BINARY"},
-        "expected_variables": {"type": "array", "items": {"type": "string"}},
-        "provided_variables": {"type": "array", "items": {"type": "string"}},
-        "missing_variables": {"type": "array", "items": {"type": "string"}},
-        "unknown_variables": {"type": "array", "items": {"type": "string"}},
-        "invalid_value_variables": {"type": "array", "items": {"type": "string"}}
+        "expected_variables": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "provided_variables": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "missing_variables": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "unknown_variables": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "invalid_value_variables": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
       },
       "additionalProperties": false
     },
-    "assignment": {},
+    "assignment": {
+      "type": "object",
+      "additionalProperties": {"type": "boolean"},
+      "description": "The validator additionally requires keys to match expected_variables exactly."
+    },
     "reported_energy": {"type": ["number", "null"]},
     "recomputed_energy": {"type": ["number", "null"]},
     "energy": {"type": ["number", "null"]},
@@ -89,7 +93,7 @@
         "properties": {
           "code": {"type": "string", "minLength": 1},
           "detail": {"type": "string", "minLength": 1},
-          "context": {"type": "object"}
+          "evidence": {"type": "object"}
         },
         "additionalProperties": false
       }

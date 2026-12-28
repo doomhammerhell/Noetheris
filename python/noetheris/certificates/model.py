@@ -648,36 +648,44 @@ def _validate_external_replay_evidence(
         energy_difference = evidence.get("energy_difference")
         replay_tolerance = evidence.get("tolerance")
         numeric_values = (reported, recomputed, energy, energy_difference)
-        if any(
-            value is None
-            or isinstance(value, bool)
-            or not isinstance(value, (int, float))
+        numeric_values_valid = all(
+            not isinstance(value, bool) and isinstance(value, (int, float))
             for value in numeric_values
-        ):
+        )
+
+        def finite_float(value: Any) -> float | None:
+            try:
+                converted = float(value)
+            except (OverflowError, TypeError, ValueError):
+                return None
+            return converted if math.isfinite(converted) else None
+
+        numeric_float_values = (
+            tuple(finite_float(value) for value in numeric_values)
+            if numeric_values_valid
+            else ()
+        )
+        if not numeric_values_valid:
             reasons.append(f"{key} replay energy is malformed")
-        elif any(not math.isfinite(float(value)) for value in numeric_values):
+        elif any(value is None for value in numeric_float_values):
             reasons.append(f"{key} replay energy is not finite")
-        if (
-            isinstance(replay_tolerance, bool)
-            or not isinstance(replay_tolerance, (int, float))
-            or not math.isfinite(float(replay_tolerance))
-            or replay_tolerance < 0
-        ):
+
+        replay_tolerance_value = finite_float(replay_tolerance)
+        if replay_tolerance_value is None or replay_tolerance_value < 0:
             reasons.append(f"{key} replay tolerance is malformed")
-        elif not any(
-            value is None
-            or isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(float(value))
-            for value in numeric_values
+        elif numeric_values_valid and all(
+            value is not None for value in numeric_float_values
         ):
-            effective_tolerance = min(tolerance, float(replay_tolerance))
-            if abs(float(reported) - float(recomputed)) > effective_tolerance:
+            reported_value, recomputed_value, energy_value, difference_value = (
+                numeric_float_values
+            )
+            effective_tolerance = min(tolerance, replay_tolerance_value)
+            if abs(reported_value - recomputed_value) > effective_tolerance:
                 reasons.append(f"{key} replay energy mismatch")
-            if abs(float(energy) - float(recomputed)) > effective_tolerance:
+            if abs(energy_value - recomputed_value) > effective_tolerance:
                 reasons.append(f"{key} replay energy value mismatch")
             if (
-                abs(float(energy_difference) - (float(reported) - float(recomputed)))
+                abs(difference_value - (reported_value - recomputed_value))
                 > effective_tolerance
             ):
                 reasons.append(f"{key} replay energy difference mismatch")
