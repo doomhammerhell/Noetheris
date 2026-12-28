@@ -169,7 +169,9 @@ fn validate_external_replay_evidence(
         }
         if evidence.get("problem_hash").and_then(Value::as_str)
             != Some(certificate.problem_hash.as_str())
-            || evidence.get("submitted_problem_hash").and_then(Value::as_str)
+            || evidence
+                .get("submitted_problem_hash")
+                .and_then(Value::as_str)
                 != evidence.get("problem_hash").and_then(Value::as_str)
         {
             reasons.push(format!("{key} problem hash mismatch"));
@@ -195,7 +197,9 @@ fn validate_external_replay_evidence(
         {
             reasons.push(format!("{key} candidate id is malformed"));
         }
-        if evidence.get("verification_authority").and_then(Value::as_str)
+        if evidence
+            .get("verification_authority")
+            .and_then(Value::as_str)
             != Some("noetheris.local_replay")
         {
             reasons.push(format!("{key} verification authority is not recognized"));
@@ -243,48 +247,47 @@ fn validate_external_replay_evidence(
                 "invalid_value_variables",
             ] {
                 match assignment_domain.get(field).and_then(Value::as_array) {
-                    Some(items) => match items
-                        .iter()
-                        .map(Value::as_str)
-                        .collect::<Option<Vec<_>>>()
-                    {
-                        Some(values) => {
-                            if values.iter().copied().collect::<std::collections::BTreeSet<_>>().len()
-                                != values.len()
-                            {
-                                reasons.push(format!(
-                                    "{key} assignment domain {field} is malformed"
-                                ));
-                                continue;
+                    Some(items) => {
+                        match items.iter().map(Value::as_str).collect::<Option<Vec<_>>>() {
+                            Some(values) => {
+                                if values
+                                    .iter()
+                                    .copied()
+                                    .collect::<std::collections::BTreeSet<_>>()
+                                    .len()
+                                    != values.len()
+                                {
+                                    reasons.push(format!(
+                                        "{key} assignment domain {field} is malformed"
+                                    ));
+                                    continue;
+                                }
+                                match field {
+                                    "expected_variables" => expected_variables = Some(values),
+                                    "provided_variables" => provided_variables = Some(values),
+                                    "missing_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has missing variables"
+                                        ));
+                                    }
+                                    "unknown_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has unknown variables"
+                                        ));
+                                    }
+                                    "invalid_value_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has invalid values"
+                                        ));
+                                    }
+                                    _ => {}
+                                }
                             }
-                            match field {
-                                "expected_variables" => expected_variables = Some(values),
-                                "provided_variables" => provided_variables = Some(values),
-                                "missing_variables" if !values.is_empty() => {
-                                    reasons.push(format!(
-                                        "{key} assignment domain has missing variables"
-                                    ));
-                                }
-                                "unknown_variables" if !values.is_empty() => {
-                                    reasons.push(format!(
-                                        "{key} assignment domain has unknown variables"
-                                    ));
-                                }
-                                "invalid_value_variables" if !values.is_empty() => {
-                                    reasons.push(format!(
-                                        "{key} assignment domain has invalid values"
-                                    ));
-                                }
-                                _ => {}
-                            }
+                            None => reasons
+                                .push(format!("{key} assignment domain {field} is malformed")),
                         }
-                        None => reasons.push(format!(
-                            "{key} assignment domain {field} is malformed"
-                        )),
-                    },
-                    None => reasons.push(format!(
-                        "{key} assignment domain {field} is malformed"
-                    )),
+                    }
+                    None => reasons.push(format!("{key} assignment domain {field} is malformed")),
                 }
             }
         } else {
@@ -311,7 +314,9 @@ fn validate_external_replay_evidence(
                 assignment_keys.sort_unstable();
                 expected.sort_unstable();
                 if assignment_keys.as_slice() != expected.as_slice() {
-                    reasons.push(format!("{key} assignment does not cover the expected variables"));
+                    reasons.push(format!(
+                        "{key} assignment does not cover the expected variables"
+                    ));
                 }
             }
         } else {
@@ -329,8 +334,20 @@ fn validate_external_replay_evidence(
         let energy = evidence.get("energy").and_then(Value::as_f64);
         let energy_difference = evidence.get("energy_difference").and_then(Value::as_f64);
         let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
-        match (reported, recomputed, energy, energy_difference, replay_tolerance) {
-            (Some(reported), Some(recomputed), Some(energy), Some(difference), Some(replay_tol)) => {
+        match (
+            reported,
+            recomputed,
+            energy,
+            energy_difference,
+            replay_tolerance,
+        ) {
+            (
+                Some(reported),
+                Some(recomputed),
+                Some(energy),
+                Some(difference),
+                Some(replay_tol),
+            ) => {
                 if !replay_tol.is_finite() || replay_tol < 0.0 {
                     reasons.push(format!("{key} replay tolerance is malformed"));
                 } else if !reported.is_finite()
