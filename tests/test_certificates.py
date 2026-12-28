@@ -250,10 +250,15 @@ def test_certificate_rejects_non_finite_external_replay_energy() -> None:
             10**400,
             "external_replay_artifact replay tolerance is malformed",
         ),
+        (
+            "tolerance",
+            "1e-9",
+            "external_replay_artifact replay tolerance is malformed",
+        ),
     ],
 )
 def test_external_replay_rejects_unrepresentable_integers_without_raising(
-    field: str, value: int, expected_reason: str
+    field: str, value: object, expected_reason: str
 ) -> None:
     problem = {"kind": "external-replay-unrepresentable-integer"}
     compiled = CompiledProblem(

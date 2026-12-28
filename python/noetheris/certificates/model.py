@@ -670,7 +670,12 @@ def _validate_external_replay_evidence(
         elif any(value is None for value in numeric_float_values):
             reasons.append(f"{key} replay energy is not finite")
 
-        replay_tolerance_value = finite_float(replay_tolerance)
+        replay_tolerance_is_number = not isinstance(replay_tolerance, bool) and isinstance(
+            replay_tolerance, (int, float)
+        )
+        replay_tolerance_value = (
+            finite_float(replay_tolerance) if replay_tolerance_is_number else None
+        )
         if replay_tolerance_value is None or replay_tolerance_value < 0:
             reasons.append(f"{key} replay tolerance is malformed")
         elif numeric_values_valid and all(
