@@ -44,6 +44,93 @@
     "expected_reasons": []
   },
   {
+    "name": "valid_complete_external_replay",
+    "input": {
+      "certificate_version": "energy-certificate-v1",
+      "repository_version": "0.1.0",
+      "problem_type": "structural_optimization",
+      "problem_hash": "sha256:validation",
+      "algorithm_name": "unit",
+      "energy_model": [
+        {
+          "name": "objective",
+          "weight": 1,
+          "value": 2,
+          "contribution": 2
+        }
+      ],
+      "selected_variables": {
+        "x": true
+      },
+      "witness_assignment": {
+        "x": true
+      },
+      "satisfied_constraints": [],
+      "violated_constraints": [],
+      "total_energy": 2,
+      "objective_value": 2,
+      "energy_breakdown": {
+        "external_replay_artifact": {
+          "schema": "noetheris.external_solver_replay.v1",
+          "candidate_id": "candidate:fixture-valid",
+          "status": "verified",
+          "problem_hash": "sha256:validation",
+          "submitted_problem_hash": "sha256:validation",
+          "compiled_model_hash": "sha256:compiled",
+          "submitted_compiled_model_hash": "sha256:compiled",
+          "assignment_domain": {
+            "vartype": "BINARY",
+            "expected_variables": [
+              "x"
+            ],
+            "provided_variables": [
+              "x"
+            ],
+            "missing_variables": [],
+            "unknown_variables": [],
+            "invalid_value_variables": []
+          },
+          "assignment": {
+            "x": true
+          },
+          "reported_energy": 2,
+          "recomputed_energy": 2,
+          "energy": 2,
+          "energy_difference": 0,
+          "energy_recomputed": true,
+          "tolerance": 0,
+          "rejection_reasons": [],
+          "reasons": [],
+          "solver_boundary": "external solver output is an untrusted witness until deterministic local replay verifies hashes, domain, and energy",
+          "verification_authority": "noetheris.local_replay",
+          "solver_metadata": {
+            "solver": "fixture"
+          },
+          "embedding_metadata": {
+            "embedding_status": "not_requested",
+            "embedding": null
+          },
+          "artifact_hash": "sha256:e6d46286356483c6fa9e1f336710ca2363b1253bcf89c699d4aaccb06133e6ad"
+        }
+      },
+      "input_file_hash": null,
+      "compiled_model_hash": "sha256:compiled",
+      "residual_risk": null,
+      "proof_obligations": [],
+      "verification_status": "verified",
+      "reproducibility_seed": 1,
+      "timestamp_strategy": "deterministic-no-wall-clock",
+      "reproducibility_metadata": {},
+      "version": {
+        "project": "noetheris",
+        "version": "0.1.0",
+        "schema": "energy-certificate-v1"
+      }
+    },
+    "expected_status": "verified",
+    "expected_reasons": []
+  },
+  {
     "name": "objective_value_mismatch",
     "input": {
       "certificate_version": "energy-certificate-v1",
@@ -153,8 +240,19 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact problem hash mismatch",
+      "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
       "external_replay_artifact assignment domain has missing variables",
-      "external_replay_artifact replay energy mismatch",
+      "external_replay_artifact assignment is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
       "declared verification status is inconsistent"
     ]
   },
@@ -220,6 +318,18 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact problem hash mismatch",
+      "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
+      "external_replay_artifact assignment is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
       "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
@@ -267,7 +377,10 @@
           "reported_energy": 2,
           "recomputed_energy": 2,
           "rejection_reasons": [
-            "solver reported failure"
+            {
+              "code": "solver_reported_failure",
+              "detail": "solver reported failure"
+            }
           ],
           "artifact_hash": "sha256:d6b74e86846b25f1510489c481d8f9f8ec2ad96879ddf0133412aee17650a683"
         }
@@ -290,9 +403,21 @@
     "expected_reasons": [
       "external_replay_artifact evidence is not verified",
       "external_replay_artifact energy was not recomputed",
+      "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact candidate id is malformed",
+      "external_replay_artifact verification authority is not recognized",
+      "external_replay_artifact solver boundary is malformed",
       "external_replay_artifact contains rejection reasons",
+      "external_replay_artifact replay reasons are malformed",
+      "external_replay_artifact assignment vartype is malformed",
+      "external_replay_artifact assignment domain expected_variables is malformed",
+      "external_replay_artifact assignment domain provided_variables is malformed",
+      "external_replay_artifact assignment is malformed",
       "external_replay_artifact solver_metadata is malformed",
+      "external_replay_artifact replay energy is malformed",
+      "external_replay_artifact replay tolerance is malformed",
+      "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
   }

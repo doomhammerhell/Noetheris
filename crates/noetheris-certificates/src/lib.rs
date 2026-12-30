@@ -137,17 +137,6 @@ pub fn validate_certificate_with_tolerance(
     Ok(CertificateValidation { status, reasons })
 }
 
-fn value_is_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
-        Value::String(value) => !value.is_empty(),
-        Value::Array(value) => !value.is_empty(),
-        Value::Object(value) => !value.is_empty(),
-    }
-}
-
 fn validate_external_replay_evidence(
     certificate: &EnergyCertificate,
     reasons: &mut Vec<String>,
@@ -180,42 +169,158 @@ fn validate_external_replay_evidence(
         }
         if evidence.get("problem_hash").and_then(Value::as_str)
             != Some(certificate.problem_hash.as_str())
+            || evidence
+                .get("submitted_problem_hash")
+                .and_then(Value::as_str)
+                != evidence.get("problem_hash").and_then(Value::as_str)
         {
             reasons.push(format!("{key} problem hash mismatch"));
         }
-        if let Some(compiled_model_hash) = certificate.compiled_model_hash.as_deref() {
-            if evidence.get("compiled_model_hash").and_then(Value::as_str)
-                != Some(compiled_model_hash)
-            {
-                reasons.push(format!("{key} compiled model hash mismatch"));
-            }
+
+        let compiled_model_hash = evidence.get("compiled_model_hash").and_then(Value::as_str);
+        if compiled_model_hash.is_none_or(str::is_empty)
+            || evidence
+                .get("submitted_compiled_model_hash")
+                .and_then(Value::as_str)
+                != compiled_model_hash
+            || certificate
+                .compiled_model_hash
+                .as_deref()
+                .is_some_and(|expected| Some(expected) != compiled_model_hash)
+        {
+            reasons.push(format!("{key} compiled model hash mismatch"));
         }
         if evidence
-            .get("rejection_reasons")
-            .is_some_and(value_is_truthy)
+            .get("candidate_id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
         {
-            reasons.push(format!("{key} contains rejection reasons"));
+            reasons.push(format!("{key} candidate id is malformed"));
+        }
+        if evidence
+            .get("verification_authority")
+            .and_then(Value::as_str)
+            != Some("noetheris.local_replay")
+        {
+            reasons.push(format!("{key} verification authority is not recognized"));
+        }
+        if evidence
+            .get("solver_boundary")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            reasons.push(format!("{key} solver boundary is malformed"));
         }
 
+        match evidence.get("rejection_reasons") {
+            Some(Value::Array(items)) => {
+                if items.iter().any(|item| !item.is_object()) {
+                    reasons.push(format!("{key} rejection reasons are malformed"));
+                } else if !items.is_empty() {
+                    reasons.push(format!("{key} contains rejection reasons"));
+                }
+            }
+            _ => reasons.push(format!("{key} rejection reasons are malformed")),
+        }
+        match evidence.get("reasons") {
+            Some(Value::Array(items)) if items.iter().all(Value::is_string) => {
+                if !items.is_empty() {
+                    reasons.push(format!("{key} contains replay reasons"));
+                }
+            }
+            _ => reasons.push(format!("{key} replay reasons are malformed")),
+        }
+
+        let mut expected_variables: Option<Vec<&str>> = None;
+        let mut provided_variables: Option<Vec<&str>> = None;
         if let Some(assignment_domain) =
             evidence.get("assignment_domain").and_then(Value::as_object)
         {
+            if assignment_domain.get("vartype").and_then(Value::as_str) != Some("BINARY") {
+                reasons.push(format!("{key} assignment vartype is malformed"));
+            }
             for field in [
+                "expected_variables",
+                "provided_variables",
                 "missing_variables",
                 "unknown_variables",
                 "invalid_value_variables",
             ] {
-                if assignment_domain.get(field).is_some_and(value_is_truthy) {
-                    let description = match field {
-                        "missing_variables" => "missing variables",
-                        "unknown_variables" => "unknown variables",
-                        _ => "invalid values",
-                    };
-                    reasons.push(format!("{key} assignment domain has {description}"));
+                match assignment_domain.get(field).and_then(Value::as_array) {
+                    Some(items) => {
+                        match items.iter().map(Value::as_str).collect::<Option<Vec<_>>>() {
+                            Some(values) => {
+                                if values
+                                    .iter()
+                                    .copied()
+                                    .collect::<std::collections::BTreeSet<_>>()
+                                    .len()
+                                    != values.len()
+                                {
+                                    reasons.push(format!(
+                                        "{key} assignment domain {field} is malformed"
+                                    ));
+                                    continue;
+                                }
+                                match field {
+                                    "expected_variables" => expected_variables = Some(values),
+                                    "provided_variables" => provided_variables = Some(values),
+                                    "missing_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has missing variables"
+                                        ));
+                                    }
+                                    "unknown_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has unknown variables"
+                                        ));
+                                    }
+                                    "invalid_value_variables" if !values.is_empty() => {
+                                        reasons.push(format!(
+                                            "{key} assignment domain has invalid values"
+                                        ));
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            None => reasons
+                                .push(format!("{key} assignment domain {field} is malformed")),
+                        }
+                    }
+                    None => reasons.push(format!("{key} assignment domain {field} is malformed")),
                 }
             }
         } else {
             reasons.push(format!("{key} assignment domain is malformed"));
+        }
+
+        if let (Some(expected), Some(provided)) =
+            (expected_variables.as_mut(), provided_variables.as_mut())
+        {
+            expected.sort_unstable();
+            provided.sort_unstable();
+            if expected != provided {
+                reasons.push(format!("{key} assignment domain variable set mismatch"));
+            }
+        }
+
+        if let Some(assignment) = evidence.get("assignment").and_then(Value::as_object) {
+            if assignment.values().any(|value| !value.is_boolean()) {
+                reasons.push(format!("{key} assignment values are malformed"));
+            }
+            if let Some(expected) = expected_variables.as_mut() {
+                let mut assignment_keys: Vec<&str> =
+                    assignment.keys().map(String::as_str).collect();
+                assignment_keys.sort_unstable();
+                expected.sort_unstable();
+                if assignment_keys.as_slice() != expected.as_slice() {
+                    reasons.push(format!(
+                        "{key} assignment does not cover the expected variables"
+                    ));
+                }
+            }
+        } else {
+            reasons.push(format!("{key} assignment is malformed"));
         }
 
         for metadata_key in ["solver_metadata", "embedding_metadata"] {
@@ -224,22 +329,42 @@ fn validate_external_replay_evidence(
             }
         }
 
-        let reported = evidence
-            .get("reported_energy")
-            .filter(|value| !value.is_null());
-        let recomputed = evidence
-            .get("recomputed_energy")
-            .filter(|value| !value.is_null());
-        if let (Some(reported), Some(recomputed)) = (reported, recomputed) {
-            match (reported.as_f64(), recomputed.as_f64()) {
-                (Some(reported), Some(recomputed)) => {
-                    if !reported.is_finite() || !recomputed.is_finite() {
-                        reasons.push(format!("{key} replay energy is not finite"));
-                    } else if (reported - recomputed).abs() > tolerance {
-                        reasons.push(format!("{key} replay energy mismatch"));
-                    }
-                }
-                _ => reasons.push(format!("{key} replay energy is malformed")),
+        let reported = evidence.get("reported_energy").and_then(Value::as_f64);
+        let recomputed = evidence.get("recomputed_energy").and_then(Value::as_f64);
+        let energy = evidence.get("energy").and_then(Value::as_f64);
+        let energy_difference = evidence.get("energy_difference").and_then(Value::as_f64);
+        let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
+        let numeric_values = [reported, recomputed, energy, energy_difference];
+        let numeric_values_present = numeric_values.iter().all(Option::is_some);
+        let numeric_values_finite = numeric_values
+            .iter()
+            .flatten()
+            .all(|value| value.is_finite());
+        if !numeric_values_present {
+            reasons.push(format!("{key} replay energy is malformed"));
+        } else if !numeric_values_finite {
+            reasons.push(format!("{key} replay energy is not finite"));
+        }
+
+        let replay_tolerance_valid =
+            replay_tolerance.is_some_and(|value| value.is_finite() && value >= 0.0);
+        if !replay_tolerance_valid {
+            reasons.push(format!("{key} replay tolerance is malformed"));
+        } else if numeric_values_present && numeric_values_finite {
+            let reported = reported.expect("checked numeric value");
+            let recomputed = recomputed.expect("checked numeric value");
+            let energy = energy.expect("checked numeric value");
+            let difference = energy_difference.expect("checked numeric value");
+            let replay_tol = replay_tolerance.expect("checked replay tolerance");
+            let effective_tolerance = tolerance.min(replay_tol);
+            if (reported - recomputed).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy mismatch"));
+            }
+            if (energy - recomputed).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy value mismatch"));
+            }
+            if (difference - (reported - recomputed)).abs() > effective_tolerance {
+                reasons.push(format!("{key} replay energy difference mismatch"));
             }
         }
 
@@ -444,23 +569,36 @@ mod tests {
     fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
         let mut evidence = json!({
             "schema": "noetheris.external_solver_replay.v1",
+            "candidate_id": "sha256:candidate",
             "status": "verified",
-            "energy_recomputed": true,
             "problem_hash": certificate.problem_hash,
+            "submitted_problem_hash": certificate.problem_hash,
             "compiled_model_hash": "sha256:compiled",
+            "submitted_compiled_model_hash": "sha256:compiled",
             "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
                 "missing_variables": [],
                 "unknown_variables": [],
                 "invalid_value_variables": []
             },
+            "assignment": {"x": true},
+            "reported_energy": 2.0,
+            "recomputed_energy": 2.0,
+            "energy": 2.0,
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "external solver output is an untrusted witness until deterministic local replay verifies hashes, domain, and energy",
+            "verification_authority": "noetheris.local_replay",
             "solver_metadata": {"solver": "local_reference"},
             "embedding_metadata": {
                 "embedding_status": "not_requested",
                 "embedding": null
-            },
-            "reported_energy": 2.0,
-            "recomputed_energy": 2.0,
-            "rejection_reasons": []
+            }
         });
         let artifact_hash = stable_problem_hash(&evidence).unwrap();
         evidence["artifact_hash"] = Value::String(artifact_hash);
