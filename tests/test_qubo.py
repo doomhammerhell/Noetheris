@@ -157,6 +157,82 @@ def test_external_solution_replay_fails_closed() -> None:
     assert replay_external_solution(compiled, {"x": True, "y": True}, reported_energy=-1.0)["status"] == "rejected"
 
 
+@pytest.mark.parametrize("tolerance", [-1.0, float("nan"), float("inf"), True])
+def test_external_replay_rejects_invalid_tolerance_argument(tolerance: object) -> None:
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit"},
+    )
+    try:
+        external_solver_replay_artifact(
+            compiled, {"x": True}, reported_energy=-1.0, tolerance=tolerance  # type: ignore[arg-type]
+        )
+    except ValueError as exc:
+        assert "replay tolerance must be finite and non-negative" in str(exc)
+    else:
+        raise AssertionError("invalid replay tolerance was accepted")
+
+
+@pytest.mark.parametrize(
+    ("assignment", "expected_code"),
+    [
+        ({"x": 1.0}, "assignment_value_malformed"),
+        ({1: True}, "assignment_variable_name_malformed"),
+        ({1: True, "1": False}, "assignment_variable_name_malformed"),
+    ],
+)
+def test_external_replay_rejects_noncanonical_assignment_inputs(
+    assignment: dict[object, object], expected_code: str
+) -> None:
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit"},
+    )
+    artifact = external_solver_replay_artifact(
+        compiled,
+        assignment,  # type: ignore[arg-type]
+        reported_energy=-1.0,
+    )
+    assert artifact["status"] == "rejected"
+    assert expected_code in {
+        reason["code"] for reason in artifact["rejection_reasons"]
+    }
+
+
+@pytest.mark.parametrize("reported_energy", [float("nan"), float("inf"), 10**400, True])
+def test_external_replay_rejects_non_finite_or_non_numeric_reported_energy(
+    reported_energy: object,
+) -> None:
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit"},
+    )
+    artifact = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=reported_energy,  # type: ignore[arg-type]
+    )
+    assert artifact["status"] == "rejected"
+    assert artifact["reported_energy"] is None
+    assert artifact["artifact_hash"].startswith("sha256:")
+    assert any(
+        reason["code"] in {"reported_energy_malformed", "reported_energy_not_finite"}
+        for reason in artifact["rejection_reasons"]
+    )
+
+
 def test_external_replay_artifact_records_explicit_rejection_codes() -> None:
     model = QuboModel(variables=["x", "y"], linear={"x": -1.0, "y": 2.0})
     compiled = CompiledProblem(

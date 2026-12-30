@@ -293,6 +293,15 @@ def external_solver_replay_artifact(
     candidate_id: str | None = None,
     tolerance: float = 1e-9,
 ) -> dict[str, Any]:
+    if (
+        isinstance(tolerance, bool)
+        or not isinstance(tolerance, (int, float))
+        or not math.isfinite(float(tolerance))
+        or tolerance < 0
+    ):
+        raise ValueError("replay tolerance must be finite and non-negative")
+    tolerance = float(tolerance)
+
     reasons: list[dict[str, Any]] = []
     supplied_problem_hash = (
         compiled.problem_hash if problem_hash is None else str(problem_hash)
@@ -339,13 +348,18 @@ def external_solver_replay_artifact(
 
     expected_variables = list(compiled.model.variables)
     assignment_is_mapping = isinstance(assignment, Mapping)
+    assignment_keys_are_strings = assignment_is_mapping and all(
+        isinstance(name, str) for name in assignment
+    )
     raw_assignment = (
         _jsonable(dict(assignment))
         if assignment_is_mapping
         else _jsonable(assignment)
     )
     provided_variables = (
-        sorted(str(name) for name in assignment.keys()) if assignment_is_mapping else []
+        sorted(name for name in assignment if isinstance(name, str))
+        if assignment_is_mapping
+        else []
     )
     missing = sorted(set(expected_variables) - set(provided_variables))
     unknown = sorted(set(provided_variables) - set(expected_variables))
@@ -359,9 +373,16 @@ def external_solver_replay_artifact(
                 {"submitted_type": type(assignment).__name__},
             )
         )
+    elif not assignment_keys_are_strings:
+        reasons.append(
+            _replay_reason(
+                "assignment_variable_name_malformed",
+                "candidate assignment variable names must be strings",
+            )
+        )
     else:
         for variable, value in assignment.items():
-            variable_name = str(variable)
+            variable_name = variable
             if variable_name in compiled.model.variables:
                 normalized = _binary_assignment_value(value)
                 if normalized is None:
@@ -402,20 +423,42 @@ def external_solver_replay_artifact(
             )
         )
     else:
-        try:
-            reported_energy_value = float(reported_energy)
-        except (TypeError, ValueError):
+        if isinstance(reported_energy, bool) or not isinstance(
+            reported_energy, (int, float)
+        ):
             reasons.append(
                 _replay_reason(
                     "reported_energy_malformed",
-                    "reported energy must be numeric",
-                    {"submitted": _jsonable(reported_energy)},
+                    "reported energy must be a JSON number",
+                    {"submitted_type": type(reported_energy).__name__},
                 )
             )
+        else:
+            try:
+                reported_energy_value = float(reported_energy)
+            except (OverflowError, TypeError, ValueError):
+                reasons.append(
+                    _replay_reason(
+                        "reported_energy_malformed",
+                        "reported energy must be representable as a finite binary64 value",
+                        {"submitted_type": type(reported_energy).__name__},
+                    )
+                )
+            if reported_energy_value is not None and not math.isfinite(
+                reported_energy_value
+            ):
+                reasons.append(
+                    _replay_reason(
+                        "reported_energy_not_finite",
+                        "reported energy must be finite",
+                    )
+                )
+                reported_energy_value = None
 
     energy: float | None = None
     domain_matches = (
         assignment_is_mapping
+        and assignment_keys_are_strings
         and not missing
         and not unknown
         and not invalid_values
@@ -612,13 +655,11 @@ def _metadata_payload(
 def _binary_assignment_value(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
-    try:
+    if isinstance(value, int):
         if value == 0:
             return False
         if value == 1:
             return True
-    except Exception:
-        return None
     return None
 
 
