@@ -177,6 +177,56 @@ def test_external_replay_rejects_invalid_tolerance_argument(tolerance: object) -
         raise AssertionError("invalid replay tolerance was accepted")
 
 
+@pytest.mark.parametrize("tolerance", [10**400, "1e-9"])
+def test_external_replay_rejects_unrepresentable_or_non_numeric_tolerance(
+    tolerance: object,
+) -> None:
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit"},
+    )
+    try:
+        external_solver_replay_artifact(
+            compiled, {"x": True}, reported_energy=-1.0, tolerance=tolerance  # type: ignore[arg-type]
+        )
+    except ValueError as exc:
+        assert "replay tolerance must be finite and non-negative" in str(exc)
+    else:
+        raise AssertionError("invalid replay tolerance was accepted")
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [{"non_finite": float("nan")}, {"unsafe_integer": 10**400}],
+)
+def test_external_replay_rejects_noncanonical_solver_metadata(
+    metadata: dict[str, object],
+) -> None:
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash="sha256:problem",
+        compiled_model_hash="sha256:compiled",
+        model=model,
+        variable_metadata={"x": "unit"},
+    )
+    artifact = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        solver_metadata=metadata,
+    )
+    assert artifact["status"] == "rejected"
+    assert "solver_metadata_malformed" in {
+        reason["code"] for reason in artifact["rejection_reasons"]
+    }
+    assert artifact["artifact_hash"].startswith("sha256:")
+
+
 @pytest.mark.parametrize(
     ("assignment", "expected_code"),
     [

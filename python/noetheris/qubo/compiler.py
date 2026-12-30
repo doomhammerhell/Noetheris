@@ -293,14 +293,17 @@ def external_solver_replay_artifact(
     candidate_id: str | None = None,
     tolerance: float = 1e-9,
 ) -> dict[str, Any]:
-    if (
-        isinstance(tolerance, bool)
-        or not isinstance(tolerance, (int, float))
-        or not math.isfinite(float(tolerance))
-        or tolerance < 0
-    ):
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
         raise ValueError("replay tolerance must be finite and non-negative")
-    tolerance = float(tolerance)
+    try:
+        tolerance_value = float(tolerance)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "replay tolerance must be finite and non-negative"
+        ) from exc
+    if not math.isfinite(tolerance_value) or tolerance_value < 0:
+        raise ValueError("replay tolerance must be finite and non-negative")
+    tolerance = tolerance_value
 
     reasons: list[dict[str, Any]] = []
     supplied_problem_hash = (
@@ -649,7 +652,23 @@ def _metadata_payload(
             "accepted": False,
             "submitted_type": type(value).__name__,
         }
-    return _jsonable(dict(value))
+    normalized = _jsonable(dict(value))
+    try:
+        stable_problem_hash(normalized)
+    except (TypeError, ValueError, OverflowError):
+        reasons.append(
+            _replay_reason(
+                code,
+                "metadata must contain only canonical JSON-compatible values",
+                {"submitted_type": type(value).__name__},
+            )
+        )
+        return {
+            "provided": True,
+            "accepted": False,
+            "submitted_type": type(value).__name__,
+        }
+    return normalized
 
 
 def _binary_assignment_value(value: Any) -> bool | None:
