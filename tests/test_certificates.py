@@ -418,3 +418,38 @@ def test_rust_and_python_certificate_validation_share_golden_vectors() -> None:
         validation = validate_certificate(certificate)
         assert validation.status == fixture["expected_status"], fixture["name"]
         assert list(validation.reasons) == fixture["expected_reasons"], fixture["name"]
+
+
+
+def test_external_replay_rejects_non_string_assignment_keys_without_raising() -> None:
+    problem = {"kind": "external-replay-non-string-assignment-key"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash="sha256:compiled",
+        model=QuboModel(variables=["x"], linear={"x": -1.0}),
+        variable_metadata={"x": "unit"},
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay["assignment"] = {1: True, "x": True}
+
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact assignment is malformed" in validation.reasons

@@ -629,6 +629,10 @@ def _validate_external_replay_evidence(
         assignment = evidence.get("assignment")
         if not isinstance(assignment, RuntimeMapping):
             reasons.append(f"{key} assignment is malformed")
+        elif any(not isinstance(variable, str) for variable in assignment):
+            # Direct in-memory callers can bypass JSON parsing, so enforce the
+            # same string-key invariant that serialized JSON objects provide.
+            reasons.append(f"{key} assignment is malformed")
         else:
             if any(not isinstance(value, bool) for value in assignment.values()):
                 reasons.append(f"{key} assignment values are malformed")

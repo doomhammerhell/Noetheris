@@ -52,7 +52,7 @@ When a certificate includes `external_replay_artifact`, `external_replay`, `exte
 - Reported, recomputed, and replay energies, the energy difference, and the replay tolerance must be finite numbers. The tolerance must be non-negative. Reported and recorded energies must agree with the recomputed energy within the minimum of the certificate and replay tolerances; the recorded difference must agree with reported minus recomputed energy.
 - The artifact hash must match the canonical hash of the evidence with the `artifact_hash` field omitted.
 
-Any missing, malformed, inconsistent, or unsupported field rejects the certificate. A partially populated legacy replay object is not accepted as verified evidence.
+Any missing, malformed, inconsistent, or unsupported field rejects the certificate. Direct Python API callers are subject to the same object-key constraints as serialized JSON: assignment keys must be strings, and malformed in-memory mappings are rejected without relying on JSON parsing to normalize them. A partially populated legacy replay object is not accepted as verified evidence.
 
 ## Formal Surface
 
