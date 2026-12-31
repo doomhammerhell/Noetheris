@@ -381,7 +381,7 @@ fn validate_external_replay_evidence(
         {
             reasons.push(format!("{key} compiled model hash mismatch"));
         }
-        validate_compiled_model_snapshot(evidence, certificate, key, reasons, tolerance);
+        validate_compiled_model_snapshot(evidence_value, certificate, key, reasons, tolerance);
         if evidence
             .get("candidate_id")
             .and_then(Value::as_str)
