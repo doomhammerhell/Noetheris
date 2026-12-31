@@ -165,10 +165,8 @@ fn validate_compiled_model_snapshot(
         != Some(certificate.problem_hash.as_str())
         || snapshot.get("problem_hash").and_then(Value::as_str)
             != evidence.get("problem_hash").and_then(Value::as_str)
-        || snapshot
-            .get("problem_type")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
+        || snapshot.get("problem_type").and_then(Value::as_str)
+            != Some(certificate.problem_type.as_str())
     {
         reasons.push(format!(
             "{key} compiled model snapshot problem binding mismatch"
@@ -299,26 +297,32 @@ fn validate_compiled_model_snapshot(
     {
         return;
     }
-    let selected_mismatch = certificate
-        .selected_variables
-        .iter()
-        .any(|(name, expected)| {
+    let selected_binding_complete = certificate.selected_variables.len() == variables.len()
+        && certificate
+            .selected_variables
+            .keys()
+            .all(|name| variable_set.contains(name.as_str()));
+    let witness_binding_complete = certificate.witness_assignment.len() == variables.len()
+        && certificate.witness_assignment.iter().all(|(name, value)| {
+            variable_set.contains(name.as_str()) && value.is_boolean()
+        });
+    if !selected_binding_complete && !witness_binding_complete {
+        reasons.push(format!("{key} certificate witness assignment is incomplete"));
+    }
+    let selected_mismatch = certificate.selected_variables.iter().any(|(name, expected)| {
+        assignment
+            .get(name)
+            .and_then(Value::as_bool)
+            .is_some_and(|actual| actual != *expected)
+    });
+    let witness_mismatch = certificate.witness_assignment.iter().any(|(name, expected)| {
+        expected.as_bool().is_some_and(|expected| {
             assignment
                 .get(name)
                 .and_then(Value::as_bool)
-                .is_some_and(|actual| actual != *expected)
-        });
-    let witness_mismatch = certificate
-        .witness_assignment
-        .iter()
-        .any(|(name, expected)| {
-            expected.as_bool().is_some_and(|expected| {
-                assignment
-                    .get(name)
-                    .and_then(Value::as_bool)
-                    .is_some_and(|actual| actual != expected)
-            })
-        });
+                .is_some_and(|actual| actual != expected)
+        })
+    });
     if selected_mismatch || witness_mismatch {
         reasons.push(format!(
             "{key} assignment does not match certificate witness"
@@ -784,6 +788,7 @@ mod tests {
     }
 
     fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
+        certificate.selected_variables.insert("x".to_string(), true);
         let compiled_model_snapshot = json!({
             "problem_hash": certificate.problem_hash,
             "problem_type": "unit",
@@ -980,6 +985,23 @@ mod tests {
         assert_eq!(validation.status, VerificationStatus::Rejected);
         assert!(validation.reasons.contains(
             &"external_replay_artifact compiled model replay energy mismatch".to_string()
+        ));
+    }
+
+    #[test]
+    fn rejects_external_replay_without_certificate_assignment_binding() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+        certificate.selected_variables.clear();
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact certificate witness assignment is incomplete".to_string()
         ));
     }
 

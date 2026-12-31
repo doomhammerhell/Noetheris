@@ -69,3 +69,6 @@ This establishes that the supplied assignment has the claimed energy under the c
 
 
 The v2 artifact status is `producer_verified` when the producer has completed its local replay checks, and `rejected` otherwise. Certificate-side validation does not promote that producer status by trust: it recomputes the model hash and energy itself, and the certificate's `verification_status: verified` is derived only after those independent checks pass. The replay assignment is also checked against the certificate's selected variables and any boolean witness bindings, preventing a rehashed replacement candidate from silently substituting a different certificate witness.
+
+
+For an external replay artifact to be accepted, the certificate must provide a complete boolean assignment binding through either `selected_variables` or `witness_assignment`, over the compiled model's full variable domain. Partial or absent certificate-side bindings are rejected; any overlapping boolean witness fields must agree with the replay assignment.

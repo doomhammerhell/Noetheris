@@ -540,8 +540,7 @@ def _validate_compiled_model_snapshot(
     if (
         snapshot.get("problem_hash") != cert.problem_hash
         or snapshot.get("problem_hash") != evidence.get("problem_hash")
-        or not isinstance(snapshot.get("problem_type"), str)
-        or not snapshot.get("problem_type")
+        or snapshot.get("problem_type") != cert.problem_type
     ):
         reasons.append(f"{key} compiled model snapshot problem binding mismatch")
         return
@@ -622,6 +621,17 @@ def _validate_compiled_model_snapshot(
         return
     if any(not isinstance(value, bool) for value in assignment.values()):
         return
+    selected_binding_complete = (
+        set(cert.selected_variables) == variable_set
+        and all(isinstance(value, bool) for value in cert.selected_variables.values())
+    )
+    witness_binding_complete = (
+        isinstance(cert.witness_assignment, RuntimeMapping)
+        and set(cert.witness_assignment) == variable_set
+        and all(isinstance(value, bool) for value in cert.witness_assignment.values())
+    )
+    if not selected_binding_complete and not witness_binding_complete:
+        reasons.append(f"{key} certificate witness assignment is incomplete")
     certificate_bindings = (cert.selected_variables, cert.witness_assignment)
     for binding in certificate_bindings:
         if any(
