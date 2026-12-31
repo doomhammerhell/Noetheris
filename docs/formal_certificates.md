@@ -48,7 +48,7 @@ When a certificate includes `external_replay_artifact`, `external_replay`, `exte
 - The artifact's problem and compiled-model hashes must equal their submitted counterparts. The problem hash must equal the certificate problem hash; the compiled-model hash must also equal the certificate value when one is present.
 - `assignment_domain` must declare `vartype: "BINARY"` and provide unique `expected_variables`, `provided_variables`, `missing_variables`, `unknown_variables`, and `invalid_value_variables` arrays. The expected and provided sets must match, and all three error arrays must be empty.
 - The assignment must be an object containing exactly the expected variables, with boolean values. Solver and embedding metadata must be objects.
-- The status must be `verified`, `energy_recomputed` must be true, and both structured `rejection_reasons` and textual `reasons` must be empty.
+- The producer status must be `producer_verified`, `energy_recomputed` must be true, and both structured `rejection_reasons` and textual `reasons` must be empty.
 - Reported, recomputed, and replay energies, the energy difference, and the replay tolerance must be finite numbers. The tolerance must be non-negative. Reported and recorded energies must agree with the recomputed energy within the minimum of the certificate and replay tolerances; the recorded difference must agree with reported minus recomputed energy.
 - The artifact hash must match the canonical hash of the evidence with the `artifact_hash` field omitted.
 
