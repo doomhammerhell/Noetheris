@@ -622,6 +622,16 @@ def _validate_compiled_model_snapshot(
         return
     if any(not isinstance(value, bool) for value in assignment.values()):
         return
+    certificate_bindings = (cert.selected_variables, cert.witness_assignment)
+    for binding in certificate_bindings:
+        if any(
+            isinstance(expected, bool)
+            and name in assignment
+            and assignment[name] is not expected
+            for name, expected in binding.items()
+        ):
+            reasons.append(f"{key} assignment does not match certificate witness")
+            break
 
     independent_energy = float(constant)
     for name in sorted(linear_terms):
@@ -669,7 +679,7 @@ def _validate_external_replay_evidence(
             continue
         if evidence.get("schema") != "noetheris.external_solver_replay.v2":
             reasons.append(f"{key} schema is not recognized")
-        if evidence.get("status") != "verified":
+        if evidence.get("status") != "producer_verified":
             reasons.append(f"{key} evidence is not verified")
         if evidence.get("energy_recomputed") is not True:
             reasons.append(f"{key} energy was not recomputed")

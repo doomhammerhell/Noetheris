@@ -506,7 +506,7 @@ def external_solver_replay_artifact(
             )
         )
 
-    status = "verified" if not reasons else "rejected"
+    status = "producer_verified" if not reasons else "rejected"
     candidate_evidence = {
         "problem_hash": supplied_problem_hash,
         "compiled_model_hash": supplied_compiled_hash,

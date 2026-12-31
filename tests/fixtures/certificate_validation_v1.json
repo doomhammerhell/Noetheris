@@ -73,7 +73,7 @@
         "external_replay_artifact": {
           "schema": "noetheris.external_solver_replay.v2",
           "candidate_id": "candidate:fixture-valid",
-          "status": "verified",
+          "status": "producer_verified",
           "problem_hash": "sha256:validation",
           "submitted_problem_hash": "sha256:validation",
           "compiled_model_hash": "sha256:84e9cf4b31cdf6349763480ced18e9794e28e728f1dae2994e2aa90e320b8279",
@@ -110,7 +110,7 @@
             "embedding_status": "not_requested",
             "embedding": null
           },
-          "artifact_hash": "sha256:779b5e5071c4fbc63311ba9767c8d3182c183b825f3630344a47f71da71425b9",
+          "artifact_hash": "sha256:7701542b42fc41b3414a7c6af6cfbf2fcc08cfc60770a58e8c4f82e9e85e9e98",
           "compiled_model_snapshot": {
             "problem_hash": "sha256:validation",
             "problem_type": "unit",
@@ -271,6 +271,7 @@
       "external_replay_artifact assignment is malformed",
       "external_replay_artifact replay energy is malformed",
       "external_replay_artifact replay tolerance is malformed",
+      "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
   },

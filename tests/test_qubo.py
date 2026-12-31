@@ -160,7 +160,7 @@ def test_external_solution_replay_fails_closed() -> None:
         problem_hash="sha256:problem",
         compiled_model_hash=compiled.compiled_model_hash,
     )
-    assert verified["status"] == "verified"
+    assert verified["status"] == "producer_verified"
     assert verified["energy_recomputed"] is True
 
     assert replay_external_solution(compiled, {"x": True}, reported_energy=0.0)["status"] == "rejected"
@@ -309,11 +309,11 @@ def test_external_replay_artifact_records_explicit_rejection_codes() -> None:
         {"x": 1, "y": 0},
         reported_energy=-1.0,
         problem_hash="sha256:problem",
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=compiled.compiled_model_hash,
         solver_metadata={"solver": "local_reference"},
     )
     assert accepted["schema"] == "noetheris.external_solver_replay.v2"
-    assert accepted["status"] == "verified"
+    assert accepted["status"] == "producer_verified"
     assert accepted["artifact_hash"].startswith("sha256:")
     assert accepted["assignment_domain"]["missing_variables"] == []
     assert accepted["assignment_domain"]["unknown_variables"] == []

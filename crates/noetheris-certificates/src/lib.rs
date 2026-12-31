@@ -299,6 +299,23 @@ fn validate_compiled_model_snapshot(
     {
         return;
     }
+    let selected_mismatch = certificate.selected_variables.iter().any(|(name, expected)| {
+        assignment
+            .get(name)
+            .and_then(Value::as_bool)
+            .is_some_and(|actual| actual != *expected)
+    });
+    let witness_mismatch = certificate.witness_assignment.iter().any(|(name, expected)| {
+        expected.as_bool().is_some_and(|expected| {
+            assignment
+                .get(name)
+                .and_then(Value::as_bool)
+                .is_some_and(|actual| actual != expected)
+        })
+    });
+    if selected_mismatch || witness_mismatch {
+        reasons.push(format!("{key} assignment does not match certificate witness"));
+    }
     let mut independent_energy = constant;
     for (name, coefficient) in linear_terms {
         if assignment.get(name).and_then(Value::as_bool) == Some(true) {
@@ -355,7 +372,7 @@ fn validate_external_replay_evidence(
         {
             reasons.push(format!("{key} schema is not recognized"));
         }
-        if evidence.get("status").and_then(Value::as_str) != Some("verified") {
+        if evidence.get("status").and_then(Value::as_str) != Some("producer_verified") {
             reasons.push(format!("{key} evidence is not verified"));
         }
         if evidence.get("energy_recomputed").and_then(Value::as_bool) != Some(true) {
@@ -775,7 +792,7 @@ mod tests {
             "schema": "noetheris.external_solver_replay.v2",
             "compiled_model_snapshot": compiled_model_snapshot,
             "candidate_id": "sha256:candidate",
-            "status": "verified",
+            "status": "producer_verified",
             "problem_hash": certificate.problem_hash,
             "submitted_problem_hash": certificate.problem_hash,
             "compiled_model_hash": compiled_model_hash.clone(),
@@ -866,6 +883,65 @@ mod tests {
         assert!(validation
             .reasons
             .contains(&"external_replay_artifact replay energy mismatch".to_string()));
+    }
+
+    #[test]
+    fn rejects_rehashed_assignment_and_energy_forgery() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.selected_variables.insert("x".to_string(), true);
+        add_valid_replay_evidence(&mut certificate);
+        let evidence = certificate
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        evidence["assignment"]["x"] = json!(false);
+        evidence["reported_energy"] = json!(0.0);
+        evidence["recomputed_energy"] = json!(0.0);
+        evidence["energy"] = json!(0.0);
+        evidence["energy_difference"] = json!(0.0);
+        let mut canonical_evidence = evidence.clone();
+        canonical_evidence
+            .as_object_mut()
+            .unwrap()
+            .remove("artifact_hash");
+        evidence["artifact_hash"] = json!(stable_problem_hash(&canonical_evidence).unwrap());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact assignment does not match certificate witness".to_string()
+        ));
+    }
+
+    #[test]
+    fn rejects_rehashed_compiled_model_snapshot_tampering() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        add_valid_replay_evidence(&mut certificate);
+        let evidence = certificate
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        evidence["compiled_model_snapshot"]["model"]["linear"]["x"] = json!(3.0);
+        let mut canonical_evidence = evidence.clone();
+        canonical_evidence
+            .as_object_mut()
+            .unwrap()
+            .remove("artifact_hash");
+        evidence["artifact_hash"] = json!(stable_problem_hash(&canonical_evidence).unwrap());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact compiled model snapshot hash mismatch".to_string()
+        ));
     }
 
     #[test]

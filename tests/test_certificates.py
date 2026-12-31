@@ -166,6 +166,85 @@ def test_certificate_external_replay_evidence_fails_closed() -> None:
     assert "external_replay_artifact artifact hash mismatch" in validation.reasons
 
 
+def test_certificate_rejects_rehashed_assignment_and_energy_forgery() -> None:
+    problem = {"kind": "forged-replay-assignment"}
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    metadata = {"x": "unit"}
+    model_hash = _compiled_hash(stable_problem_hash(problem), model, metadata)
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash=model_hash,
+        model=model,
+        variable_metadata=metadata,
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay["assignment"]["x"] = False
+    replay["reported_energy"] = 0.0
+    replay["recomputed_energy"] = 0.0
+    replay["energy"] = 0.0
+    replay["energy_difference"] = 0.0
+    replay.pop("artifact_hash")
+    replay["artifact_hash"] = stable_problem_hash(replay)
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        witness_assignment={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact assignment does not match certificate witness" in validation.reasons
+
+
+def test_certificate_rejects_rehashed_compiled_model_snapshot_tampering() -> None:
+    problem = {"kind": "forged-replay-model"}
+    model = QuboModel(variables=["x"], linear={"x": -1.0})
+    metadata = {"x": "unit"}
+    compiled = CompiledProblem(
+        problem_type="unit",
+        problem_hash=stable_problem_hash(problem),
+        compiled_model_hash=_compiled_hash(stable_problem_hash(problem), model, metadata),
+        model=model,
+        variable_metadata=metadata,
+    )
+    replay = external_solver_replay_artifact(
+        compiled,
+        {"x": True},
+        reported_energy=-1.0,
+        problem_hash=compiled.problem_hash,
+        compiled_model_hash=compiled.compiled_model_hash,
+    )
+    replay["compiled_model_snapshot"]["model"]["linear"]["x"] = -2.0
+    replay.pop("artifact_hash")
+    replay["artifact_hash"] = stable_problem_hash(replay)
+    certificate = make_certificate(
+        problem=problem,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -1.0),),
+        selected_variables={"x": True},
+        witness_assignment={"x": True},
+        satisfied_constraints=(CertificateConstraint("external_replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact compiled model snapshot hash mismatch" in validation.reasons
+
+
 def test_certificate_rejects_non_finite_energy_term_values() -> None:
     certificate = make_certificate(
         problem={"kind": "non-finite-term"},

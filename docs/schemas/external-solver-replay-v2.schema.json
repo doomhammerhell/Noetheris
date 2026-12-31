@@ -38,7 +38,7 @@
     },
     "status": {
       "enum": [
-        "verified",
+        "producer_verified",
         "rejected"
       ]
     },
@@ -275,7 +275,7 @@
       "if": {
         "properties": {
           "status": {
-            "const": "verified"
+            "const": "producer_verified"
           }
         },
         "required": [
