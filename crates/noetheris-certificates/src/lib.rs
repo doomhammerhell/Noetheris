@@ -154,7 +154,9 @@ fn validate_compiled_model_snapshot(
     };
     let snapshot_fields = ["problem_hash", "problem_type", "model", "variable_metadata"];
     if snapshot_object.len() != snapshot_fields.len()
-        || snapshot_fields.iter().any(|field| !snapshot_object.contains_key(*field))
+        || snapshot_fields
+            .iter()
+            .any(|field| !snapshot_object.contains_key(*field))
     {
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
@@ -163,9 +165,14 @@ fn validate_compiled_model_snapshot(
         != Some(certificate.problem_hash.as_str())
         || snapshot.get("problem_hash").and_then(Value::as_str)
             != evidence.get("problem_hash").and_then(Value::as_str)
-        || snapshot.get("problem_type").and_then(Value::as_str).is_none_or(str::is_empty)
+        || snapshot
+            .get("problem_type")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
     {
-        reasons.push(format!("{key} compiled model snapshot problem binding mismatch"));
+        reasons.push(format!(
+            "{key} compiled model snapshot problem binding mismatch"
+        ));
         return;
     }
     let expected_hash = evidence.get("compiled_model_hash").and_then(Value::as_str);
@@ -196,7 +203,10 @@ fn validate_compiled_model_snapshot(
         reasons.push(format!("{key} compiled model snapshot model is malformed"));
         return;
     };
-    let Some(variables) = variables_value.iter().map(Value::as_str).collect::<Option<Vec<_>>>()
+    let Some(variables) = variables_value
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()
     else {
         reasons.push(format!("{key} compiled model snapshot model is malformed"));
         return;
@@ -227,7 +237,9 @@ fn validate_compiled_model_snapshot(
         return;
     };
     if metadata.len() != variables.len()
-        || metadata.iter().any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_string())
+        || metadata
+            .iter()
+            .any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_string())
     {
         reasons.push(format!("{key} compiled model snapshot model is malformed"));
         return;
@@ -253,7 +265,11 @@ fn validate_compiled_model_snapshot(
             reasons.push(format!("{key} compiled model snapshot model is malformed"));
             return;
         };
-        if object.len() != 3 || !["left", "right", "coefficient"].iter().all(|field| object.contains_key(*field)) {
+        if object.len() != 3
+            || !["left", "right", "coefficient"]
+                .iter()
+                .all(|field| object.contains_key(*field))
+        {
             reasons.push(format!("{key} compiled model snapshot model is malformed"));
             return;
         }
@@ -265,7 +281,8 @@ fn validate_compiled_model_snapshot(
             reasons.push(format!("{key} compiled model snapshot model is malformed"));
             return;
         };
-        if !variable_set.contains(left) || !variable_set.contains(right) || !coefficient.is_finite() {
+        if !variable_set.contains(left) || !variable_set.contains(right) || !coefficient.is_finite()
+        {
             reasons.push(format!("{key} compiled model snapshot model is malformed"));
             return;
         }
@@ -276,7 +293,9 @@ fn validate_compiled_model_snapshot(
         return;
     };
     if assignment.len() != variables.len()
-        || assignment.iter().any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_boolean())
+        || assignment
+            .iter()
+            .any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_boolean())
     {
         return;
     }
@@ -294,13 +313,17 @@ fn validate_compiled_model_snapshot(
         }
     }
     if !independent_energy.is_finite() {
-        reasons.push(format!("{key} independently recomputed model energy is not finite"));
+        reasons.push(format!(
+            "{key} independently recomputed model energy is not finite"
+        ));
         return;
     }
     let recorded = evidence.get("recomputed_energy").and_then(Value::as_f64);
     let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
     if let (Some(recorded), Some(replay_tolerance)) = (recorded, replay_tolerance) {
-        if recorded.is_finite() && replay_tolerance.is_finite() && replay_tolerance >= 0.0
+        if recorded.is_finite()
+            && replay_tolerance.is_finite()
+            && replay_tolerance >= 0.0
             && (independent_energy - recorded).abs() > tolerance.min(replay_tolerance)
         {
             reasons.push(format!("{key} compiled model replay energy mismatch"));

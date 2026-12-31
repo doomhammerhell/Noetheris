@@ -158,7 +158,7 @@ def test_external_solution_replay_fails_closed() -> None:
         {"x": True},
         reported_energy=-1.0,
         problem_hash="sha256:problem",
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=compiled.compiled_model_hash,
     )
     assert verified["status"] == "verified"
     assert verified["energy_recomputed"] is True
