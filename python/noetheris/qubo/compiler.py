@@ -105,7 +105,16 @@ def compile_invariant_search_to_qubo(
     system: StructuralSystem, *, max_depth: int | None = None
 ) -> CompiledProblem:
     system.validate()
-    depth = max_depth if max_depth is not None else int(system.metadata.get("max_depth", "3"))
+    try:
+        depth = (
+            max_depth
+            if max_depth is not None
+            else int(system.metadata.get("max_depth", "3"))
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("max_depth must be a non-negative integer") from exc
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
+        raise ValueError("max_depth must be a non-negative integer")
     initial = _initial_state(system)
     forbidden = {
         node
