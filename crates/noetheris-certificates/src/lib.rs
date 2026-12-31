@@ -152,14 +152,50 @@ fn validate_compiled_model_snapshot(
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
     };
-    let snapshot_fields = ["problem_hash", "problem_type", "model", "variable_metadata"];
+    let schema = evidence.get("schema").and_then(Value::as_str);
+    let mut snapshot_fields = vec!["problem_hash", "problem_type", "model", "variable_metadata"];
+    if schema == Some("noetheris.external_solver_replay.v3") {
+        snapshot_fields.extend(["source_problem_snapshot", "compiler_manifest"]);
+    }
     if snapshot_object.len() != snapshot_fields.len()
-        || snapshot_fields
-            .iter()
-            .any(|field| !snapshot_object.contains_key(*field))
+        || snapshot_fields.iter().any(|field| !snapshot_object.contains_key(*field))
     {
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
+    }
+    if schema == Some("noetheris.external_solver_replay.v3") {
+        let source_snapshot = snapshot.get("source_problem_snapshot");
+        let source_hash = source_snapshot.and_then(|source| stable_problem_hash(source).ok());
+        if source_hash.as_deref() != Some(certificate.problem_hash.as_str())
+            || !source_snapshot.is_some_and(Value::is_object)
+        {
+            reasons.push(format!("{key} source problem snapshot hash mismatch"));
+            return;
+        }
+        let manifest = snapshot.get("compiler_manifest").and_then(Value::as_object);
+        let manifest_fields = [
+            "compiler_id", "compiler_version", "contract", "entrypoint", "parameters",
+        ];
+        let manifest_valid = manifest.is_some_and(|object| {
+            object.len() == manifest_fields.len()
+                && manifest_fields.iter().all(|field| object.contains_key(*field))
+                && ["compiler_id", "compiler_version", "contract", "entrypoint"]
+                    .iter()
+                    .all(|field| object.get(*field).and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
+                && object.get("parameters").is_some_and(Value::is_object)
+        });
+        if !manifest_valid {
+            reasons.push(format!("{key} compiler manifest is malformed"));
+            return;
+        }
+        if evidence.get("source_binding_status").and_then(Value::as_str)
+            != Some("hash_verified")
+            || evidence.get("compilation_correctness_status").and_then(Value::as_str)
+                != Some("not_verified")
+        {
+            reasons.push(format!("{key} source-to-model verification status is malformed"));
+            return;
+        }
     }
     if snapshot.get("problem_hash").and_then(Value::as_str)
         != Some(certificate.problem_hash.as_str())
@@ -382,9 +418,10 @@ fn validate_external_replay_evidence(
             continue;
         };
 
-        if evidence.get("schema").and_then(Value::as_str)
-            != Some("noetheris.external_solver_replay.v2")
-        {
+        if !matches!(
+            evidence.get("schema").and_then(Value::as_str),
+            Some("noetheris.external_solver_replay.v2" | "noetheris.external_solver_replay.v3")
+        ) {
             reasons.push(format!("{key} schema is not recognized"));
         }
         if evidence.get("status").and_then(Value::as_str) != Some("producer_verified") {

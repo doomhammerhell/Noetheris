@@ -531,12 +531,44 @@ def _validate_compiled_model_snapshot(
     if not isinstance(snapshot, RuntimeMapping):
         reasons.append(f"{key} compiled model snapshot is malformed")
         return
+    schema = evidence.get("schema")
     required_snapshot_fields = {
         "problem_hash", "problem_type", "model", "variable_metadata"
     }
+    if schema == "noetheris.external_solver_replay.v3":
+        required_snapshot_fields |= {"source_problem_snapshot", "compiler_manifest"}
     if set(snapshot) != required_snapshot_fields:
         reasons.append(f"{key} compiled model snapshot is malformed")
         return
+    if schema == "noetheris.external_solver_replay.v3":
+        source_snapshot = snapshot.get("source_problem_snapshot")
+        manifest = snapshot.get("compiler_manifest")
+        if (
+            not isinstance(source_snapshot, RuntimeMapping)
+            or stable_problem_hash(dict(source_snapshot)) != cert.problem_hash
+        ):
+            reasons.append(f"{key} source problem snapshot hash mismatch")
+            return
+        manifest_fields = {
+            "compiler_id", "compiler_version", "contract", "entrypoint", "parameters"
+        }
+        if (
+            not isinstance(manifest, RuntimeMapping)
+            or set(manifest) != manifest_fields
+            or any(
+                not isinstance(manifest.get(field), str) or not manifest.get(field)
+                for field in ("compiler_id", "compiler_version", "contract", "entrypoint")
+            )
+            or not isinstance(manifest.get("parameters"), RuntimeMapping)
+        ):
+            reasons.append(f"{key} compiler manifest is malformed")
+            return
+        if (
+            evidence.get("source_binding_status") != "hash_verified"
+            or evidence.get("compilation_correctness_status") != "not_verified"
+        ):
+            reasons.append(f"{key} source-to-model verification status is malformed")
+            return
     if (
         snapshot.get("problem_hash") != cert.problem_hash
         or snapshot.get("problem_hash") != evidence.get("problem_hash")
@@ -687,7 +719,10 @@ def _validate_external_replay_evidence(
         if not isinstance(evidence, RuntimeMapping):
             reasons.append(f"{key} evidence is malformed")
             continue
-        if evidence.get("schema") != "noetheris.external_solver_replay.v2":
+        if evidence.get("schema") not in {
+            "noetheris.external_solver_replay.v2",
+            "noetheris.external_solver_replay.v3",
+        }:
             reasons.append(f"{key} schema is not recognized")
         if evidence.get("status") != "producer_verified":
             reasons.append(f"{key} evidence is not producer-verified")
