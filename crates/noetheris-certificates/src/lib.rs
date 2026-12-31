@@ -158,7 +158,9 @@ fn validate_compiled_model_snapshot(
         snapshot_fields.extend(["source_problem_snapshot", "compiler_manifest"]);
     }
     if snapshot_object.len() != snapshot_fields.len()
-        || snapshot_fields.iter().any(|field| !snapshot_object.contains_key(*field))
+        || snapshot_fields
+            .iter()
+            .any(|field| !snapshot_object.contains_key(*field))
     {
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
@@ -174,14 +176,25 @@ fn validate_compiled_model_snapshot(
         }
         let manifest = snapshot.get("compiler_manifest").and_then(Value::as_object);
         let manifest_fields = [
-            "compiler_id", "compiler_version", "contract", "entrypoint", "parameters",
+            "compiler_id",
+            "compiler_version",
+            "contract",
+            "entrypoint",
+            "parameters",
         ];
         let manifest_valid = manifest.is_some_and(|object| {
             object.len() == manifest_fields.len()
-                && manifest_fields.iter().all(|field| object.contains_key(*field))
+                && manifest_fields
+                    .iter()
+                    .all(|field| object.contains_key(*field))
                 && ["compiler_id", "compiler_version", "contract", "entrypoint"]
                     .iter()
-                    .all(|field| object.get(*field).and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
+                    .all(|field| {
+                        object
+                            .get(*field)
+                            .and_then(Value::as_str)
+                            .is_some_and(|v| !v.is_empty())
+                    })
                 && object.get("parameters").is_some_and(Value::is_object)
         });
         if !manifest_valid {
