@@ -299,22 +299,30 @@ fn validate_compiled_model_snapshot(
     {
         return;
     }
-    let selected_mismatch = certificate.selected_variables.iter().any(|(name, expected)| {
-        assignment
-            .get(name)
-            .and_then(Value::as_bool)
-            .is_some_and(|actual| actual != *expected)
-    });
-    let witness_mismatch = certificate.witness_assignment.iter().any(|(name, expected)| {
-        expected.as_bool().is_some_and(|expected| {
+    let selected_mismatch = certificate
+        .selected_variables
+        .iter()
+        .any(|(name, expected)| {
             assignment
                 .get(name)
                 .and_then(Value::as_bool)
-                .is_some_and(|actual| actual != expected)
-        })
-    });
+                .is_some_and(|actual| actual != *expected)
+        });
+    let witness_mismatch = certificate
+        .witness_assignment
+        .iter()
+        .any(|(name, expected)| {
+            expected.as_bool().is_some_and(|expected| {
+                assignment
+                    .get(name)
+                    .and_then(Value::as_bool)
+                    .is_some_and(|actual| actual != expected)
+            })
+        });
     if selected_mismatch || witness_mismatch {
-        reasons.push(format!("{key} assignment does not match certificate witness"));
+        reasons.push(format!(
+            "{key} assignment does not match certificate witness"
+        ));
     }
     let mut independent_energy = constant;
     for (name, coefficient) in linear_terms {
