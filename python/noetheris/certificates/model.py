@@ -543,10 +543,15 @@ def _validate_compiled_model_snapshot(
     if schema == "noetheris.external_solver_replay.v3":
         source_snapshot = snapshot.get("source_problem_snapshot")
         manifest = snapshot.get("compiler_manifest")
-        if (
-            not isinstance(source_snapshot, RuntimeMapping)
-            or stable_problem_hash(dict(source_snapshot)) != cert.problem_hash
-        ):
+        try:
+            source_snapshot_hash = (
+                stable_problem_hash(dict(source_snapshot))
+                if isinstance(source_snapshot, RuntimeMapping)
+                else None
+            )
+        except (TypeError, ValueError, OverflowError):
+            source_snapshot_hash = None
+        if source_snapshot_hash != cert.problem_hash:
             reasons.append(f"{key} source problem snapshot hash mismatch")
             return
         manifest_fields = {
