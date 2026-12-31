@@ -969,10 +969,9 @@ mod tests {
         });
         evidence["artifact_hash"] = json!(stable_problem_hash(&evidence).unwrap());
         certificate.compiled_model_hash = Some(compiled_model_hash);
-        certificate.energy_breakdown.insert(
-            "external_replay_artifact".to_string(),
-            evidence.clone(),
-        );
+        certificate
+            .energy_breakdown
+            .insert("external_replay_artifact".to_string(), evidence.clone());
 
         let validation = validate_certificate(&certificate, None).unwrap();
         assert_eq!(validation.status, VerificationStatus::Verified);
