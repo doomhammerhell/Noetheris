@@ -305,26 +305,27 @@ fn validate_compiled_model_snapshot(
             .keys()
             .all(|name| variable_set.contains(name.as_str()));
     let witness_binding_complete = certificate.witness_assignment.len() == variables.len()
-        && certificate.witness_assignment.iter().all(|(name, value)| {
-            variable_set.contains(name.as_str()) && value.is_boolean()
-        });
+        && certificate
+            .witness_assignment
+            .iter()
+            .all(|(name, value)| variable_set.contains(name.as_str()) && value.is_boolean());
     if !selected_binding_complete && !witness_binding_complete {
-        reasons.push(format!("{key} certificate witness assignment is incomplete"));
+        reasons.push(format!(
+            "{key} certificate witness assignment is incomplete"
+        ));
     }
-    let selected_mismatch = certificate.selected_variables.iter().any(|(name, expected)| {
-        assignment
-            .get(name)
-            .and_then(Value::as_bool)
-            != Some(*expected)
-    });
-    let witness_mismatch = certificate.witness_assignment.iter().any(|(name, expected)| {
-        expected.as_bool().is_some_and(|expected| {
-            assignment
-                .get(name)
-                .and_then(Value::as_bool)
-                != Some(expected)
-        })
-    });
+    let selected_mismatch = certificate
+        .selected_variables
+        .iter()
+        .any(|(name, expected)| assignment.get(name).and_then(Value::as_bool) != Some(*expected));
+    let witness_mismatch = certificate
+        .witness_assignment
+        .iter()
+        .any(|(name, expected)| {
+            expected.as_bool().is_some_and(|expected| {
+                assignment.get(name).and_then(Value::as_bool) != Some(expected)
+            })
+        });
     if selected_mismatch || witness_mismatch {
         reasons.push(format!(
             "{key} assignment does not match certificate witness"
