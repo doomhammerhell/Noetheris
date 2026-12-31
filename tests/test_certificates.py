@@ -24,6 +24,15 @@ from noetheris.qubo import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _compiled_hash(problem_hash: str, model: QuboModel, metadata: dict[str, str]) -> str:
+    return stable_problem_hash({
+        "problem_hash": problem_hash,
+        "problem_type": "unit",
+        "model": model.to_dict(),
+        "variable_metadata": metadata,
+    })
+
+
 def test_correct_certificate_validation() -> None:
     certificate = make_certificate(
         problem={"kind": "unit"},
@@ -109,7 +118,7 @@ def test_certificate_external_replay_evidence_fails_closed() -> None:
     compiled = CompiledProblem(
         problem_type="unit",
         problem_hash=stable_problem_hash(problem),
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=_compiled_hash(stable_problem_hash(problem), QuboModel(variables=["x"], linear={"x": -1.0}), {"x": "unit"}),
         model=QuboModel(variables=["x"], linear={"x": -1.0}),
         variable_metadata={"x": "unit"},
     )

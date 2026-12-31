@@ -137,6 +137,177 @@ pub fn validate_certificate_with_tolerance(
     Ok(CertificateValidation { status, reasons })
 }
 
+fn validate_compiled_model_snapshot(
+    evidence: &Value,
+    certificate: &EnergyCertificate,
+    key: &str,
+    reasons: &mut Vec<String>,
+    tolerance: f64,
+) {
+    let Some(snapshot) = evidence.get("compiled_model_snapshot") else {
+        reasons.push(format!("{key} compiled model snapshot is malformed"));
+        return;
+    };
+    let Some(snapshot_object) = snapshot.as_object() else {
+        reasons.push(format!("{key} compiled model snapshot is malformed"));
+        return;
+    };
+    let snapshot_fields = ["problem_hash", "problem_type", "model", "variable_metadata"];
+    if snapshot_object.len() != snapshot_fields.len()
+        || snapshot_fields.iter().any(|field| !snapshot_object.contains_key(*field))
+    {
+        reasons.push(format!("{key} compiled model snapshot is malformed"));
+        return;
+    }
+    if snapshot.get("problem_hash").and_then(Value::as_str)
+        != Some(certificate.problem_hash.as_str())
+        || snapshot.get("problem_hash").and_then(Value::as_str)
+            != evidence.get("problem_hash").and_then(Value::as_str)
+        || snapshot.get("problem_type").and_then(Value::as_str).is_none_or(str::is_empty)
+    {
+        reasons.push(format!("{key} compiled model snapshot problem binding mismatch"));
+        return;
+    }
+    let expected_hash = evidence.get("compiled_model_hash").and_then(Value::as_str);
+    match stable_problem_hash(snapshot) {
+        Ok(actual_hash) if Some(actual_hash.as_str()) == expected_hash => {}
+        Ok(_) => {
+            reasons.push(format!("{key} compiled model snapshot hash mismatch"));
+            return;
+        }
+        Err(_) => {
+            reasons.push(format!("{key} compiled model snapshot is not canonical"));
+            return;
+        }
+    }
+
+    let Some(model) = snapshot.get("model").and_then(Value::as_object) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    let model_fields = ["variables", "linear", "quadratic", "constant"];
+    if model.len() != model_fields.len()
+        || model_fields.iter().any(|field| !model.contains_key(*field))
+    {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    }
+    let Some(variables_value) = model.get("variables").and_then(Value::as_array) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    let Some(variables) = variables_value.iter().map(Value::as_str).collect::<Option<Vec<_>>>()
+    else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    let variable_set: std::collections::BTreeSet<&str> = variables.iter().copied().collect();
+    if variables.iter().any(|name| name.is_empty()) || variable_set.len() != variables.len() {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    }
+    let Some(linear) = model.get("linear").and_then(Value::as_object) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    let Some(quadratic) = model.get("quadratic").and_then(Value::as_array) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    let Some(constant) = model.get("constant").and_then(Value::as_f64) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    if !constant.is_finite() {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    }
+    let Some(metadata) = snapshot.get("variable_metadata").and_then(Value::as_object) else {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    };
+    if metadata.len() != variables.len()
+        || metadata.iter().any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_string())
+    {
+        reasons.push(format!("{key} compiled model snapshot model is malformed"));
+        return;
+    }
+
+    let mut linear_terms: Vec<(&str, f64)> = Vec::with_capacity(linear.len());
+    for (name, value) in linear {
+        let Some(coefficient) = value.as_f64() else {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        };
+        if !variable_set.contains(name.as_str()) || !coefficient.is_finite() {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        }
+        linear_terms.push((name.as_str(), coefficient));
+    }
+    linear_terms.sort_unstable_by(|left, right| left.0.cmp(right.0));
+
+    let mut quadratic_terms = Vec::with_capacity(quadratic.len());
+    for term in quadratic {
+        let Some(object) = term.as_object() else {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        };
+        if object.len() != 3 || !["left", "right", "coefficient"].iter().all(|field| object.contains_key(*field)) {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        }
+        let (Some(left), Some(right), Some(coefficient)) = (
+            term.get("left").and_then(Value::as_str),
+            term.get("right").and_then(Value::as_str),
+            term.get("coefficient").and_then(Value::as_f64),
+        ) else {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        };
+        if !variable_set.contains(left) || !variable_set.contains(right) || !coefficient.is_finite() {
+            reasons.push(format!("{key} compiled model snapshot model is malformed"));
+            return;
+        }
+        quadratic_terms.push((left, right, coefficient));
+    }
+
+    let Some(assignment) = evidence.get("assignment").and_then(Value::as_object) else {
+        return;
+    };
+    if assignment.len() != variables.len()
+        || assignment.iter().any(|(name, value)| !variable_set.contains(name.as_str()) || !value.is_boolean())
+    {
+        return;
+    }
+    let mut independent_energy = constant;
+    for (name, coefficient) in linear_terms {
+        if assignment.get(name).and_then(Value::as_bool) == Some(true) {
+            independent_energy += coefficient;
+        }
+    }
+    for (left, right, coefficient) in quadratic_terms {
+        if assignment.get(left).and_then(Value::as_bool) == Some(true)
+            && assignment.get(right).and_then(Value::as_bool) == Some(true)
+        {
+            independent_energy += coefficient;
+        }
+    }
+    if !independent_energy.is_finite() {
+        reasons.push(format!("{key} independently recomputed model energy is not finite"));
+        return;
+    }
+    let recorded = evidence.get("recomputed_energy").and_then(Value::as_f64);
+    let replay_tolerance = evidence.get("tolerance").and_then(Value::as_f64);
+    if let (Some(recorded), Some(replay_tolerance)) = (recorded, replay_tolerance) {
+        if recorded.is_finite() && replay_tolerance.is_finite() && replay_tolerance >= 0.0
+            && (independent_energy - recorded).abs() > tolerance.min(replay_tolerance)
+        {
+            reasons.push(format!("{key} compiled model replay energy mismatch"));
+        }
+    }
+}
+
 fn validate_external_replay_evidence(
     certificate: &EnergyCertificate,
     reasons: &mut Vec<String>,
@@ -157,7 +328,7 @@ fn validate_external_replay_evidence(
         };
 
         if evidence.get("schema").and_then(Value::as_str)
-            != Some("noetheris.external_solver_replay.v1")
+            != Some("noetheris.external_solver_replay.v2")
         {
             reasons.push(format!("{key} schema is not recognized"));
         }
@@ -183,13 +354,11 @@ fn validate_external_replay_evidence(
                 .get("submitted_compiled_model_hash")
                 .and_then(Value::as_str)
                 != compiled_model_hash
-            || certificate
-                .compiled_model_hash
-                .as_deref()
-                .is_some_and(|expected| Some(expected) != compiled_model_hash)
+            || certificate.compiled_model_hash.as_deref() != compiled_model_hash
         {
             reasons.push(format!("{key} compiled model hash mismatch"));
         }
+        validate_compiled_model_snapshot(evidence, certificate, key, reasons, tolerance);
         if evidence
             .get("candidate_id")
             .and_then(Value::as_str)
@@ -567,14 +736,27 @@ mod tests {
     }
 
     fn add_valid_replay_evidence(certificate: &mut EnergyCertificate) {
+        let compiled_model_snapshot = json!({
+            "problem_hash": certificate.problem_hash,
+            "problem_type": "unit",
+            "model": {
+                "variables": ["x"],
+                "linear": {"x": 2.0},
+                "quadratic": [],
+                "constant": 0.0
+            },
+            "variable_metadata": {"x": "unit"}
+        });
+        let compiled_model_hash = stable_problem_hash(&compiled_model_snapshot).unwrap();
         let mut evidence = json!({
-            "schema": "noetheris.external_solver_replay.v1",
+            "schema": "noetheris.external_solver_replay.v2",
+            "compiled_model_snapshot": compiled_model_snapshot,
             "candidate_id": "sha256:candidate",
             "status": "verified",
             "problem_hash": certificate.problem_hash,
             "submitted_problem_hash": certificate.problem_hash,
-            "compiled_model_hash": "sha256:compiled",
-            "submitted_compiled_model_hash": "sha256:compiled",
+            "compiled_model_hash": compiled_model_hash.clone(),
+            "submitted_compiled_model_hash": compiled_model_hash.clone(),
             "assignment_domain": {
                 "vartype": "BINARY",
                 "expected_variables": ["x"],
@@ -602,7 +784,7 @@ mod tests {
         });
         let artifact_hash = stable_problem_hash(&evidence).unwrap();
         evidence["artifact_hash"] = Value::String(artifact_hash);
-        certificate.compiled_model_hash = Some("sha256:compiled".to_string());
+        certificate.compiled_model_hash = Some(compiled_model_hash);
         certificate
             .energy_breakdown
             .insert("external_replay_artifact".to_string(), evidence);

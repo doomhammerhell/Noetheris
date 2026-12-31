@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from noetheris.certificates import stable_problem_hash
 from noetheris.qubo import (
     CompiledProblem,
     QuadraticTerm,
@@ -10,6 +11,15 @@ from noetheris.qubo import (
     external_solver_replay_artifact,
     replay_external_solution,
 )
+
+
+def _compiled_hash(problem_hash: str, model: QuboModel, metadata: dict[str, str]) -> str:
+    return stable_problem_hash({
+        "problem_hash": problem_hash,
+        "problem_type": "unit",
+        "model": model.to_dict(),
+        "variable_metadata": metadata,
+    })
 
 
 def test_qubo_construction_and_solution() -> None:
@@ -89,7 +99,7 @@ def test_energy_breakdown_rejects_incomplete_and_unknown_assignments() -> None:
     compiled = CompiledProblem(
         problem_type="unit",
         problem_hash="sha256:problem",
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=_compiled_hash("sha256:problem", model, {"x": "unit", "y": "unit"}),
         model=model,
         variable_metadata={"x": "unit", "y": "unit"},
     )
@@ -139,7 +149,7 @@ def test_external_solution_replay_fails_closed() -> None:
     compiled = CompiledProblem(
         problem_type="unit",
         problem_hash="sha256:problem",
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=_compiled_hash("sha256:problem", model, {"x": "unit"}),
         model=model,
         variable_metadata={"x": "unit"},
     )
@@ -302,7 +312,7 @@ def test_external_replay_artifact_records_explicit_rejection_codes() -> None:
         compiled_model_hash="sha256:compiled",
         solver_metadata={"solver": "local_reference"},
     )
-    assert accepted["schema"] == "noetheris.external_solver_replay.v1"
+    assert accepted["schema"] == "noetheris.external_solver_replay.v2"
     assert accepted["status"] == "verified"
     assert accepted["artifact_hash"].startswith("sha256:")
     assert accepted["assignment_domain"]["missing_variables"] == []
