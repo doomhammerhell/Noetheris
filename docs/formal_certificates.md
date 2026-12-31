@@ -72,3 +72,17 @@ The v2 artifact status is `producer_verified` when the producer has completed it
 
 
 For an external replay artifact to be accepted, the certificate must provide a complete boolean assignment binding through either `selected_variables` or `witness_assignment`, over the compiled model's full variable domain. Partial or absent certificate-side bindings are rejected; any overlapping boolean witness fields must agree with the replay assignment.
+
+
+## Source-bound replay evidence (v3)
+
+The v3 replay contract extends the content-addressed compiled-model snapshot with the canonical source-problem snapshot and a compiler manifest. The source snapshot is hashed using the same RFC 8785 / SHA-256 profile and must reproduce the certificate's `problem_hash`. The manifest binds the declared compiler identifier, version, compilation contract, entrypoint, and effective parameters into `compiled_model_hash`.
+
+Two statuses are deliberately separate:
+
+- `source_binding_status: hash_verified` means the serialized source snapshot hashes to the certificate's declared problem hash.
+- `compilation_correctness_status: not_verified` means the verifier has **not** established that the compiler correctly transformed that source into the supplied QUBO.
+
+The manifest is a content-bound declaration, not proof of executable identity, provenance, or compiler correctness. The existing independent energy replay still establishes the assignment's energy relative to the content-addressed QUBO snapshot. It does not establish that the QUBO is the semantically correct compilation of the source problem. A valid energy replay over a semantically incorrect model may therefore pass the energy property while compilation correctness remains explicitly unverified.
+
+Rust and Python validators enforce the v3 source hash, manifest structure, compiled-model hash, assignment binding, and energy replay contract. Neither implementation currently claims an independently verified source-to-QUBO compiler proof. The v2 schema remains supported for artifacts that do not carry source/compiler bindings.

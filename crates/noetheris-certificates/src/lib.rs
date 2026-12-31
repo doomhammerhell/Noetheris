@@ -897,6 +897,102 @@ mod tests {
     }
 
     #[test]
+    fn validates_v3_source_binding_without_claiming_compiler_correctness() {
+        let source = json!({"kind": "source-problem", "declared_cost": -1.0});
+        let problem_hash = stable_problem_hash(&source).unwrap();
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("qubo_energy", 1.0, -2.0)],
+            -2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.problem_hash = problem_hash.clone();
+        certificate.selected_variables.insert("x".to_string(), true);
+
+        let snapshot = json!({
+            "problem_hash": problem_hash,
+            "problem_type": "unit",
+            "model": {
+                "variables": ["x"],
+                "linear": {"x": -2.0},
+                "quadratic": [],
+                "constant": 0.0
+            },
+            "variable_metadata": {"x": "unit"},
+            "source_problem_snapshot": source,
+            "compiler_manifest": {
+                "compiler_id": "noetheris.python.structural_qubo",
+                "compiler_version": "0.1.0",
+                "contract": "noetheris.structural_to_qubo.v1",
+                "entrypoint": "compile_unit_fixture",
+                "parameters": {"declared_cost": -1.0}
+            }
+        });
+        let compiled_model_hash = stable_problem_hash(&snapshot).unwrap();
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v3",
+            "compiled_model_snapshot": snapshot,
+            "source_binding_status": "hash_verified",
+            "compilation_correctness_status": "not_verified",
+            "candidate_id": "sha256:v3-candidate",
+            "status": "producer_verified",
+            "problem_hash": problem_hash,
+            "submitted_problem_hash": problem_hash,
+            "compiled_model_hash": compiled_model_hash,
+            "submitted_compiled_model_hash": compiled_model_hash,
+            "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "assignment": {"x": true},
+            "reported_energy": -2.0,
+            "recomputed_energy": -2.0,
+            "energy": -2.0,
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "test",
+            "verification_authority": "noetheris.local_replay",
+            "solver_metadata": {},
+            "embedding_metadata": {}
+        });
+        evidence["artifact_hash"] = json!(stable_problem_hash(&evidence).unwrap());
+        certificate.compiled_model_hash = Some(compiled_model_hash);
+        certificate.energy_breakdown.insert(
+            "external_replay_artifact".to_string(),
+            evidence.clone(),
+        );
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+        assert_eq!(
+            evidence["compilation_correctness_status"],
+            json!("not_verified")
+        );
+
+        let mut forged = certificate;
+        let artifact = forged
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        artifact["compiled_model_snapshot"]["source_problem_snapshot"]["declared_cost"] =
+            json!(-999.0);
+        let mut canonical = artifact.clone();
+        canonical.as_object_mut().unwrap().remove("artifact_hash");
+        artifact["artifact_hash"] = json!(stable_problem_hash(&canonical).unwrap());
+        let validation = validate_certificate(&forged, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact source problem snapshot hash mismatch".to_string()
+        ));
+    }
+
+    #[test]
     fn validates_external_replay_and_rejects_tampered_artifact_hash() {
         let mut certificate = certificate(
             vec![EnergyTerm::new("path", 1.0, 2.0)],
