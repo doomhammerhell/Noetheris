@@ -903,6 +903,87 @@ mod tests {
     }
 
     #[test]
+    fn v3_source_binding_matches_shared_cross_language_fixture() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/external_solver_replay_v3.json"
+        ))
+        .unwrap();
+        let source = &fixture["problem"];
+        let problem_hash = stable_problem_hash(source).unwrap();
+        let mut certificate = certificate(
+            vec![EnergyTerm::new(
+                "qubo_energy",
+                1.0,
+                fixture["energy"].as_f64().unwrap(),
+            )],
+            fixture["energy"].as_f64().unwrap(),
+            VerificationStatus::Verified,
+        );
+        certificate.problem_hash = problem_hash.clone();
+        let assignment = fixture["assignment"].as_object().unwrap();
+        certificate.selected_variables = assignment
+            .iter()
+            .map(|(name, value)| (name.clone(), value.as_bool().unwrap()))
+            .collect();
+
+        let snapshot = json!({
+            "problem_hash": problem_hash,
+            "problem_type": fixture["problem_type"],
+            "model": fixture["model"],
+            "variable_metadata": fixture["variable_metadata"],
+            "source_problem_snapshot": source,
+            "compiler_manifest": fixture["compiler_manifest"]
+        });
+        let compiled_model_hash = stable_problem_hash(&snapshot).unwrap();
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v3",
+            "compiled_model_snapshot": snapshot,
+            "source_binding_status": fixture["source_binding_status"],
+            "compilation_correctness_status": fixture["compilation_correctness_status"],
+            "candidate_id": "sha256:shared-v3-fixture",
+            "status": "producer_verified",
+            "problem_hash": problem_hash,
+            "submitted_problem_hash": problem_hash,
+            "compiled_model_hash": compiled_model_hash,
+            "submitted_compiled_model_hash": compiled_model_hash,
+            "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "assignment": fixture["assignment"],
+            "reported_energy": fixture["energy"],
+            "recomputed_energy": fixture["energy"],
+            "energy": fixture["energy"],
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "shared fixture",
+            "verification_authority": "noetheris.local_replay",
+            "solver_metadata": {},
+            "embedding_metadata": {}
+        });
+        evidence["artifact_hash"] = json!(stable_problem_hash(&evidence).unwrap());
+        certificate.compiled_model_hash = Some(compiled_model_hash);
+        certificate.energy_breakdown.insert(
+            "external_replay_artifact".to_string(),
+            evidence,
+        );
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+        assert_eq!(
+            fixture["compilation_correctness_status"],
+            json!("not_verified")
+        );
+    }
+
+    #[test]
     fn validates_v3_source_binding_without_claiming_compiler_correctness() {
         let source = json!({"kind": "source-problem", "declared_cost": -1.0});
         let problem_hash = stable_problem_hash(&source).unwrap();

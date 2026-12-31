@@ -64,6 +64,59 @@ def _source_bound_compiled_problem() -> tuple[dict[str, object], CompiledProblem
     )
 
 
+def test_v3_replay_uses_shared_cross_language_source_fixture() -> None:
+    fixture = json.loads(
+        (ROOT / "tests" / "fixtures" / "external_solver_replay_v3.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    source = fixture["problem"]
+    model = QuboModel(
+        variables=fixture["model"]["variables"],
+        linear=fixture["model"]["linear"],
+        quadratic=[],
+        constant=fixture["model"]["constant"],
+    )
+    metadata = fixture["variable_metadata"]
+    problem_hash = stable_problem_hash(source)
+    snapshot = {
+        "problem_hash": problem_hash,
+        "problem_type": fixture["problem_type"],
+        "model": model.to_dict(),
+        "variable_metadata": metadata,
+        "source_problem_snapshot": source,
+        "compiler_manifest": fixture["compiler_manifest"],
+    }
+    compiled = CompiledProblem(
+        problem_type=fixture["problem_type"],
+        problem_hash=problem_hash,
+        compiled_model_hash=stable_problem_hash(snapshot),
+        model=model,
+        variable_metadata=metadata,
+        source_problem_snapshot=source,
+        compiler_manifest=fixture["compiler_manifest"],
+    )
+    replay = external_solver_replay_artifact(
+        compiled, fixture["assignment"], reported_energy=fixture["energy"]
+    )
+    certificate = make_certificate(
+        problem=source,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, fixture["energy"]),),
+        selected_variables=fixture["assignment"],
+        satisfied_constraints=(CertificateConstraint("replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == fixture["expected_certificate_status"]
+    assert replay["source_binding_status"] == fixture["source_binding_status"]
+    assert replay["compilation_correctness_status"] == (
+        fixture["compilation_correctness_status"]
+    )
+
+
 def test_v3_replay_binds_source_hash_but_does_not_claim_compiler_correctness() -> None:
     source, compiled = _source_bound_compiled_problem()
     replay = external_solver_replay_artifact(
