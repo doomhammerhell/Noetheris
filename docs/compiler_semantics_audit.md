@@ -25,7 +25,7 @@ The compiler does not generically lower every field of `StructuralSystem`. Each 
 
 The compiler chooses an initial state from the first constraint whose ID begins with `initial` and has a node, otherwise from the first state node. It enumerates transition paths from that state up to `max_depth`, including the zero-edge path. Cycles are unrolled to the depth bound.
 
-For each enumerated path (p), the current path cost is:
+For each enumerated path `p`, the current path cost is:
 
 ```text
 c_p = sum(edge.cost)
@@ -37,7 +37,7 @@ target_weight = sum(invariant weights), or 100 if that sum is zero
 
 The forbidden-state set is collected from `system.invariants` entries with kind `forbidden_state`. The compiler uses their node lists and aggregate weight, but not their expression text. A path touching a forbidden state receives no target-weight term, while a path not touching one receives the term. This is consistent with searching for a low-cost counterexample path, not with penalizing forbidden-state paths. That distinction must be explicit in the source contract.
 
-The generated exactly-one QUBO uses penalty (P=100):
+The generated exactly-one QUBO uses penalty `P = 100`:
 
 ```text
 E(S) = P + sum(p in S, c_p) - P*|S| + 2*P*choose(|S|, 2)
@@ -51,7 +51,7 @@ A negative depth was previously unsafe for cyclic graphs because recursion stopp
 
 ## 2. PQC migration
 
-For each migration candidate (i) belonging to asset (a), the current linear coefficient is:
+For each migration candidate `i` belonging to asset `a`, the current linear coefficient is:
 
 ```text
 l_i = -10 * risk_weight_a * hndl_multiplier_a * risk_reduction_i
@@ -66,13 +66,13 @@ Here `compliance_reward_i` is 1 only when the asset requires compliance and the 
 C = sum(10 * risk_weight_a * hndl_multiplier_a) over asset nodes
 ```
 
-Candidate pairs for the same asset receive a (+500 x_i x_j) term. For each dependency edge (a \to b), every candidate on (a) receives (+90x_i), and every pair consisting of a candidate on (a) and one on (b) receives (-90x_ix_j). The dependency contribution for one selected source candidate is therefore reduced when a target candidate is also selected.
+Candidate pairs for the same asset receive a `+500*x_i*x_j` term. For each dependency edge `a -> b`, every candidate on `a` receives `+90*x_i`, and every pair consisting of a candidate on `a` and one on `b` receives `-90*x_i*x_j`. The dependency contribution for one selected source candidate is therefore reduced when a target candidate is also selected.
 
-The compiler currently does not require any candidate to be selected for an asset. The (+500) term discourages multiple selections, but it is a finite penalty and is not automatically sufficient to dominate arbitrarily large negative candidate rewards. Fields such as `hybrid`, `incompatible_with`, and crypto key lifetime are serialized in the source/reverse map but do not currently affect the QUBO coefficients. That is a limitation of the present encoding, not an enforced constraint.
+The compiler currently does not require any candidate to be selected for an asset. The `+500` term discourages multiple selections, but it is a finite penalty and is not automatically sufficient to dominate arbitrarily large negative candidate rewards. Fields such as `hybrid`, `incompatible_with`, and crypto key lifetime are serialized in the source/reverse map but do not currently affect the QUBO coefficients. That is a limitation of the present encoding, not an enforced constraint.
 
 ## 3. Threshold policy
 
-Let (k) be the number of selected actor variables and (	au' = \max(1, \tau)), where (	au) is read from source metadata. The current coefficients give:
+Let `k` be the number of selected actor variables and `tau_eff = max(1, tau)`, where `tau` is read from source metadata. The current coefficients give:
 
 ```text
 E(k, w, t) = 200
