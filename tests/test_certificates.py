@@ -33,6 +33,89 @@ def _compiled_hash(problem_hash: str, model: QuboModel, metadata: dict[str, str]
     })
 
 
+def _source_bound_compiled_problem() -> tuple[dict[str, object], CompiledProblem]:
+    source = {"kind": "source-problem", "declared_cost": -1.0}
+    model = QuboModel(variables=["x"], linear={"x": -2.0})
+    metadata = {"x": "unit"}
+    manifest = {
+        "compiler_id": "noetheris.python.structural_qubo",
+        "compiler_version": "0.1.0",
+        "contract": "noetheris.structural_to_qubo.v1",
+        "entrypoint": "compile_unit_fixture",
+        "parameters": {"declared_cost": -1.0},
+    }
+    problem_hash = stable_problem_hash(source)
+    snapshot = {
+        "problem_hash": problem_hash,
+        "problem_type": "unit",
+        "model": model.to_dict(),
+        "variable_metadata": metadata,
+        "source_problem_snapshot": source,
+        "compiler_manifest": manifest,
+    }
+    return source, CompiledProblem(
+        problem_type="unit",
+        problem_hash=problem_hash,
+        compiled_model_hash=stable_problem_hash(snapshot),
+        model=model,
+        variable_metadata=metadata,
+        source_problem_snapshot=source,
+        compiler_manifest=manifest,
+    )
+
+
+def test_v3_replay_binds_source_hash_but_does_not_claim_compiler_correctness() -> None:
+    source, compiled = _source_bound_compiled_problem()
+    replay = external_solver_replay_artifact(
+        compiled, {"x": True}, reported_energy=-2.0
+    )
+    certificate = make_certificate(
+        problem=source,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -2.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=compiled.compiled_model_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "verified"
+    assert replay["schema"] == "noetheris.external_solver_replay.v3"
+    assert replay["source_binding_status"] == "hash_verified"
+    assert replay["compilation_correctness_status"] == "not_verified"
+
+
+def test_v3_replay_rejects_source_snapshot_substitution_after_rehash() -> None:
+    source, compiled = _source_bound_compiled_problem()
+    replay = external_solver_replay_artifact(
+        compiled, {"x": True}, reported_energy=-2.0
+    )
+    snapshot = dict(replay["compiled_model_snapshot"])
+    forged_source = dict(snapshot["source_problem_snapshot"])
+    forged_source["declared_cost"] = -999.0
+    snapshot["source_problem_snapshot"] = forged_source
+    new_compiled_hash = stable_problem_hash(snapshot)
+    replay["compiled_model_snapshot"] = snapshot
+    replay["compiled_model_hash"] = new_compiled_hash
+    replay["submitted_compiled_model_hash"] = new_compiled_hash
+    replay.pop("artifact_hash")
+    replay["artifact_hash"] = stable_problem_hash(replay)
+    certificate = make_certificate(
+        problem=source,
+        algorithm_name="unit",
+        energy_terms=(EnergyTerm("qubo_energy", 1.0, -2.0),),
+        selected_variables={"x": True},
+        satisfied_constraints=(CertificateConstraint("replay", True, "accepted"),),
+        reproducibility_seed=1,
+        compiled_model_hash=new_compiled_hash,
+        energy_breakdown={"external_replay_artifact": replay},
+    )
+    validation = validate_certificate(certificate)
+    assert validation.status == "rejected"
+    assert "external_replay_artifact source problem snapshot hash mismatch" in validation.reasons
+
+
 def test_correct_certificate_validation() -> None:
     certificate = make_certificate(
         problem={"kind": "unit"},
