@@ -381,7 +381,7 @@ fn validate_external_replay_evidence(
             reasons.push(format!("{key} schema is not recognized"));
         }
         if evidence.get("status").and_then(Value::as_str) != Some("producer_verified") {
-            reasons.push(format!("{key} evidence is not verified"));
+            reasons.push(format!("{key} evidence is not producer-verified"));
         }
         if evidence.get("energy_recomputed").and_then(Value::as_bool) != Some(true) {
             reasons.push(format!("{key} energy was not recomputed"));

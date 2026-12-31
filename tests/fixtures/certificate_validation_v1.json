@@ -257,7 +257,7 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
-      "external_replay_artifact evidence is not verified",
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
       "external_replay_artifact compiled model snapshot is malformed",
@@ -338,7 +338,7 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
-      "external_replay_artifact evidence is not verified",
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
       "external_replay_artifact compiled model snapshot is malformed",
@@ -423,7 +423,7 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
-      "external_replay_artifact evidence is not verified",
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact energy was not recomputed",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",

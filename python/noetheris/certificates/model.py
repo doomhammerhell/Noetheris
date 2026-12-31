@@ -680,7 +680,7 @@ def _validate_external_replay_evidence(
         if evidence.get("schema") != "noetheris.external_solver_replay.v2":
             reasons.append(f"{key} schema is not recognized")
         if evidence.get("status") != "producer_verified":
-            reasons.append(f"{key} evidence is not verified")
+            reasons.append(f"{key} evidence is not producer-verified")
         if evidence.get("energy_recomputed") is not True:
             reasons.append(f"{key} energy was not recomputed")
         if evidence.get("problem_hash") != cert.problem_hash:
