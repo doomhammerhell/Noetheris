@@ -165,8 +165,10 @@ fn validate_compiled_model_snapshot(
         != Some(certificate.problem_hash.as_str())
         || snapshot.get("problem_hash").and_then(Value::as_str)
             != evidence.get("problem_hash").and_then(Value::as_str)
-        || snapshot.get("problem_type").and_then(Value::as_str)
-            != Some(certificate.problem_type.as_str())
+        || snapshot
+            .get("problem_type")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
     {
         reasons.push(format!(
             "{key} compiled model snapshot problem binding mismatch"
@@ -313,14 +315,14 @@ fn validate_compiled_model_snapshot(
         assignment
             .get(name)
             .and_then(Value::as_bool)
-            .is_some_and(|actual| actual != *expected)
+            != Some(*expected)
     });
     let witness_mismatch = certificate.witness_assignment.iter().any(|(name, expected)| {
         expected.as_bool().is_some_and(|expected| {
             assignment
                 .get(name)
                 .and_then(Value::as_bool)
-                .is_some_and(|actual| actual != expected)
+                != Some(expected)
         })
     });
     if selected_mismatch || witness_mismatch {
