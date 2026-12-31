@@ -1,0 +1,37 @@
+{
+  "name": "source-bound-replay-with-unverified-compiler-correctness",
+  "problem": {
+    "kind": "source-problem",
+    "declared_cost": -1
+  },
+  "problem_type": "unit",
+  "model": {
+    "variables": [
+      "x"
+    ],
+    "linear": {
+      "x": -2
+    },
+    "quadratic": [],
+    "constant": 0
+  },
+  "variable_metadata": {
+    "x": "unit"
+  },
+  "compiler_manifest": {
+    "compiler_id": "noetheris.python.structural_qubo",
+    "compiler_version": "0.1.0",
+    "contract": "noetheris.structural_to_qubo.v1",
+    "entrypoint": "compile_unit_fixture",
+    "parameters": {
+      "declared_cost": -1
+    }
+  },
+  "assignment": {
+    "x": true
+  },
+  "energy": -2,
+  "source_binding_status": "hash_verified",
+  "compilation_correctness_status": "not_verified",
+  "expected_certificate_status": "verified"
+}

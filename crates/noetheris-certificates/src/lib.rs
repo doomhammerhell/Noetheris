@@ -152,7 +152,11 @@ fn validate_compiled_model_snapshot(
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
     };
-    let snapshot_fields = ["problem_hash", "problem_type", "model", "variable_metadata"];
+    let schema = evidence.get("schema").and_then(Value::as_str);
+    let mut snapshot_fields = vec!["problem_hash", "problem_type", "model", "variable_metadata"];
+    if schema == Some("noetheris.external_solver_replay.v3") {
+        snapshot_fields.extend(["source_problem_snapshot", "compiler_manifest"]);
+    }
     if snapshot_object.len() != snapshot_fields.len()
         || snapshot_fields
             .iter()
@@ -160,6 +164,57 @@ fn validate_compiled_model_snapshot(
     {
         reasons.push(format!("{key} compiled model snapshot is malformed"));
         return;
+    }
+    if schema == Some("noetheris.external_solver_replay.v3") {
+        let source_snapshot = snapshot.get("source_problem_snapshot");
+        let source_hash = source_snapshot.and_then(|source| stable_problem_hash(source).ok());
+        if source_hash.as_deref() != Some(certificate.problem_hash.as_str())
+            || !source_snapshot.is_some_and(Value::is_object)
+        {
+            reasons.push(format!("{key} source problem snapshot hash mismatch"));
+            return;
+        }
+        let manifest = snapshot.get("compiler_manifest").and_then(Value::as_object);
+        let manifest_fields = [
+            "compiler_id",
+            "compiler_version",
+            "contract",
+            "entrypoint",
+            "parameters",
+        ];
+        let manifest_valid = manifest.is_some_and(|object| {
+            object.len() == manifest_fields.len()
+                && manifest_fields
+                    .iter()
+                    .all(|field| object.contains_key(*field))
+                && ["compiler_id", "compiler_version", "contract", "entrypoint"]
+                    .iter()
+                    .all(|field| {
+                        object
+                            .get(*field)
+                            .and_then(Value::as_str)
+                            .is_some_and(|v| !v.is_empty())
+                    })
+                && object.get("parameters").is_some_and(Value::is_object)
+        });
+        if !manifest_valid {
+            reasons.push(format!("{key} compiler manifest is malformed"));
+            return;
+        }
+        if evidence
+            .get("source_binding_status")
+            .and_then(Value::as_str)
+            != Some("hash_verified")
+            || evidence
+                .get("compilation_correctness_status")
+                .and_then(Value::as_str)
+                != Some("not_verified")
+        {
+            reasons.push(format!(
+                "{key} source-to-model verification status is malformed"
+            ));
+            return;
+        }
     }
     if snapshot.get("problem_hash").and_then(Value::as_str)
         != Some(certificate.problem_hash.as_str())
@@ -382,9 +437,10 @@ fn validate_external_replay_evidence(
             continue;
         };
 
-        if evidence.get("schema").and_then(Value::as_str)
-            != Some("noetheris.external_solver_replay.v2")
-        {
+        if !matches!(
+            evidence.get("schema").and_then(Value::as_str),
+            Some("noetheris.external_solver_replay.v2" | "noetheris.external_solver_replay.v3")
+        ) {
             reasons.push(format!("{key} schema is not recognized"));
         }
         if evidence.get("status").and_then(Value::as_str) != Some("producer_verified") {
@@ -844,6 +900,181 @@ mod tests {
         certificate
             .energy_breakdown
             .insert("external_replay_artifact".to_string(), evidence);
+    }
+
+    #[test]
+    fn v3_source_binding_matches_shared_cross_language_fixture() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/external_solver_replay_v3.json"
+        ))
+        .unwrap();
+        let source = &fixture["problem"];
+        let problem_hash = stable_problem_hash(source).unwrap();
+        let mut certificate = certificate(
+            vec![EnergyTerm::new(
+                "qubo_energy",
+                1.0,
+                fixture["energy"].as_f64().unwrap(),
+            )],
+            fixture["energy"].as_f64().unwrap(),
+            VerificationStatus::Verified,
+        );
+        certificate.problem_hash = problem_hash.clone();
+        let assignment = fixture["assignment"].as_object().unwrap();
+        certificate.selected_variables = assignment
+            .iter()
+            .map(|(name, value)| (name.clone(), value.as_bool().unwrap()))
+            .collect();
+
+        let snapshot = json!({
+            "problem_hash": problem_hash,
+            "problem_type": fixture["problem_type"],
+            "model": fixture["model"],
+            "variable_metadata": fixture["variable_metadata"],
+            "source_problem_snapshot": source,
+            "compiler_manifest": fixture["compiler_manifest"]
+        });
+        let compiled_model_hash = stable_problem_hash(&snapshot).unwrap();
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v3",
+            "compiled_model_snapshot": snapshot,
+            "source_binding_status": fixture["source_binding_status"],
+            "compilation_correctness_status": fixture["compilation_correctness_status"],
+            "candidate_id": "sha256:shared-v3-fixture",
+            "status": "producer_verified",
+            "problem_hash": problem_hash,
+            "submitted_problem_hash": problem_hash,
+            "compiled_model_hash": compiled_model_hash,
+            "submitted_compiled_model_hash": compiled_model_hash,
+            "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "assignment": fixture["assignment"],
+            "reported_energy": fixture["energy"],
+            "recomputed_energy": fixture["energy"],
+            "energy": fixture["energy"],
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "shared fixture",
+            "verification_authority": "noetheris.local_replay",
+            "solver_metadata": {},
+            "embedding_metadata": {}
+        });
+        evidence["artifact_hash"] = json!(stable_problem_hash(&evidence).unwrap());
+        certificate.compiled_model_hash = Some(compiled_model_hash);
+        certificate
+            .energy_breakdown
+            .insert("external_replay_artifact".to_string(), evidence);
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+        assert_eq!(
+            fixture["compilation_correctness_status"],
+            json!("not_verified")
+        );
+    }
+
+    #[test]
+    fn validates_v3_source_binding_without_claiming_compiler_correctness() {
+        let source = json!({"kind": "source-problem", "declared_cost": -1.0});
+        let problem_hash = stable_problem_hash(&source).unwrap();
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("qubo_energy", 1.0, -2.0)],
+            -2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.problem_hash = problem_hash.clone();
+        certificate.selected_variables.insert("x".to_string(), true);
+
+        let snapshot = json!({
+            "problem_hash": problem_hash,
+            "problem_type": "unit",
+            "model": {
+                "variables": ["x"],
+                "linear": {"x": -2.0},
+                "quadratic": [],
+                "constant": 0.0
+            },
+            "variable_metadata": {"x": "unit"},
+            "source_problem_snapshot": source,
+            "compiler_manifest": {
+                "compiler_id": "noetheris.python.structural_qubo",
+                "compiler_version": "0.1.0",
+                "contract": "noetheris.structural_to_qubo.v1",
+                "entrypoint": "compile_unit_fixture",
+                "parameters": {"declared_cost": -1.0}
+            }
+        });
+        let compiled_model_hash = stable_problem_hash(&snapshot).unwrap();
+        let mut evidence = json!({
+            "schema": "noetheris.external_solver_replay.v3",
+            "compiled_model_snapshot": snapshot,
+            "source_binding_status": "hash_verified",
+            "compilation_correctness_status": "not_verified",
+            "candidate_id": "sha256:v3-candidate",
+            "status": "producer_verified",
+            "problem_hash": problem_hash,
+            "submitted_problem_hash": problem_hash,
+            "compiled_model_hash": compiled_model_hash,
+            "submitted_compiled_model_hash": compiled_model_hash,
+            "assignment_domain": {
+                "vartype": "BINARY",
+                "expected_variables": ["x"],
+                "provided_variables": ["x"],
+                "missing_variables": [],
+                "unknown_variables": [],
+                "invalid_value_variables": []
+            },
+            "assignment": {"x": true},
+            "reported_energy": -2.0,
+            "recomputed_energy": -2.0,
+            "energy": -2.0,
+            "energy_difference": 0.0,
+            "energy_recomputed": true,
+            "tolerance": 1e-9,
+            "rejection_reasons": [],
+            "reasons": [],
+            "solver_boundary": "test",
+            "verification_authority": "noetheris.local_replay",
+            "solver_metadata": {},
+            "embedding_metadata": {}
+        });
+        evidence["artifact_hash"] = json!(stable_problem_hash(&evidence).unwrap());
+        certificate.compiled_model_hash = Some(compiled_model_hash);
+        certificate
+            .energy_breakdown
+            .insert("external_replay_artifact".to_string(), evidence.clone());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Verified);
+        assert_eq!(
+            evidence["compilation_correctness_status"],
+            json!("not_verified")
+        );
+
+        let mut forged = certificate;
+        let artifact = forged
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        artifact["compiled_model_snapshot"]["source_problem_snapshot"]["declared_cost"] =
+            json!(-999.0);
+        let mut canonical = artifact.clone();
+        canonical.as_object_mut().unwrap().remove("artifact_hash");
+        artifact["artifact_hash"] = json!(stable_problem_hash(&canonical).unwrap());
+        let validation = validate_certificate(&forged, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact source problem snapshot hash mismatch".to_string()
+        ));
     }
 
     #[test]

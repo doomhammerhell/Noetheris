@@ -3,8 +3,10 @@ from __future__ import annotations
 import pytest
 
 from noetheris.certificates import stable_problem_hash
+from noetheris.ir import StructuralSystem
 from noetheris.qubo import (
     CompiledProblem,
+    compile_system,
     QuadraticTerm,
     QuboModel,
     energy_breakdown,
@@ -20,6 +22,104 @@ def _compiled_hash(problem_hash: str, model: QuboModel, metadata: dict[str, str]
         "model": model.to_dict(),
         "variable_metadata": metadata,
     })
+
+
+def _source_system(problem_type: str) -> StructuralSystem:
+    node: dict[str, object] = {
+        "id": "asset-1" if problem_type == "migration" else "node-1",
+        "kind": "asset" if problem_type == "migration" else (
+            "actor" if problem_type == "threshold" else "state"
+        ),
+        "label": "test node",
+        "migration_candidates": (
+            [{
+                "candidate_id": "candidate-1",
+                "target_algorithm": "ML-KEM-768",
+                "migration_cost": 2.0,
+                "downtime": 0.5,
+                "risk_reduction": 0.8,
+            }]
+            if problem_type == "migration"
+            else []
+        ),
+    }
+    return StructuralSystem.from_dict({
+        "system_id": "source-binding-test",
+        "version": "0.1.0",
+        "problem_type": problem_type,
+        "nodes": [node],
+        "edges": [],
+        "constraints": [],
+        "invariants": [],
+        "objectives": [],
+        "adversary_actions": [],
+        "metadata": {"max_depth": "2", "threshold": "1"},
+    })
+
+
+@pytest.mark.parametrize("problem_type", ["invariant", "migration", "threshold"])
+def test_structural_compiler_binds_canonical_source_and_manifest(problem_type: str) -> None:
+    system = _source_system(problem_type)
+    compiled = compile_system(system, problem_type)
+    assert compiled.source_problem_snapshot == system.to_dict()
+    assert stable_problem_hash(compiled.source_problem_snapshot) == compiled.problem_hash
+    assert compiled.compiler_manifest is not None
+    assert compiled.compiler_manifest["contract"] == "noetheris.structural_to_qubo.v1"
+    assert compiled.compiler_manifest["entrypoint"].startswith("compile_")
+    assert compiled.compiled_model_hash == stable_problem_hash({
+        "problem_hash": compiled.problem_hash,
+        "problem_type": compiled.problem_type,
+        "model": compiled.model.to_dict(),
+        "variable_metadata": dict(sorted(compiled.variable_metadata.items())),
+        "source_problem_snapshot": compiled.source_problem_snapshot,
+        "compiler_manifest": compiled.compiler_manifest,
+    })
+
+
+def test_compiler_manifest_identity_and_parameters_are_content_bound() -> None:
+    compiled = compile_system(_source_system("threshold"), "threshold")
+    assert compiled.compiler_manifest is not None
+    base_payload = {
+        "problem_hash": compiled.problem_hash,
+        "problem_type": compiled.problem_type,
+        "model": compiled.model.to_dict(),
+        "variable_metadata": dict(sorted(compiled.variable_metadata.items())),
+        "source_problem_snapshot": compiled.source_problem_snapshot,
+        "compiler_manifest": compiled.compiler_manifest,
+    }
+    base_hash = stable_problem_hash(base_payload)
+    changed_identity = dict(compiled.compiler_manifest)
+    changed_identity["compiler_version"] = "0.1.1"
+    identity_payload = {**base_payload, "compiler_manifest": changed_identity}
+    assert stable_problem_hash(identity_payload) != base_hash
+    changed_parameters = dict(compiled.compiler_manifest)
+    changed_parameters["parameters"] = {
+        **compiled.compiler_manifest["parameters"],
+        "approval_penalty": 81.0,
+    }
+    parameter_payload = {**base_payload, "compiler_manifest": changed_parameters}
+    assert stable_problem_hash(parameter_payload) != base_hash
+
+
+@pytest.mark.parametrize("problem_type", ["invariant", "migration", "threshold"])
+def test_structural_replay_artifact_marks_compiler_correctness_unverified(
+    problem_type: str,
+) -> None:
+    compiled = compile_system(_source_system(problem_type), problem_type)
+    assignment = {variable: False for variable in compiled.model.variables}
+    energy = compiled.model.evaluate(assignment)
+    artifact = external_solver_replay_artifact(
+        compiled, assignment, reported_energy=energy
+    )
+    assert artifact["schema"] == "noetheris.external_solver_replay.v3"
+    assert artifact["source_binding_status"] == "hash_verified"
+    assert artifact["compilation_correctness_status"] == "not_verified"
+    assert artifact["compiled_model_snapshot"]["source_problem_snapshot"] == (
+        compiled.source_problem_snapshot
+    )
+    assert artifact["compiled_model_snapshot"]["compiler_manifest"] == (
+        compiled.compiler_manifest
+    )
 
 
 def test_qubo_energy_uses_deterministic_sorted_linear_term_order() -> None:

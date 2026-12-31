@@ -42,7 +42,7 @@ The producer boundary is covered by parameterized tests for negative/non-finite/
 
 The replay-artifact producer validates its own inputs before emitting evidence: replay tolerances must be finite, non-negative numeric values; assignment variable names must be strings; binary values are booleans or integer 0/1 values (floating-point lookalikes are rejected); and reported energies must be finite binary64-representable JSON numbers. Invalid user-supplied tolerance arguments raise `ValueError`; malformed candidate data produces a rejected artifact with a stable rejection code. This input boundary is distinct from certificate-side validation, which independently checks the serialized artifact.
 
-When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v2` and satisfy the complete replay-evidence contract:
+When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v2` or `noetheris.external_solver_replay.v3` and satisfy the complete replay-evidence contract:
 
 - `candidate_id`, `solver_boundary`, and `verification_authority` must be non-empty strings; the authority must be `noetheris.local_replay`.
 - The artifact's problem and compiled-model hashes must equal their submitted counterparts. The problem hash must equal the certificate problem hash; the compiled-model hash must also equal the certificate value when one is present.
@@ -72,3 +72,17 @@ The v2 artifact status is `producer_verified` when the producer has completed it
 
 
 For an external replay artifact to be accepted, the certificate must provide a complete boolean assignment binding through either `selected_variables` or `witness_assignment`, over the compiled model's full variable domain. Partial or absent certificate-side bindings are rejected; any overlapping boolean witness fields must agree with the replay assignment.
+
+
+## Source-bound replay evidence (v3)
+
+The v3 replay contract extends the content-addressed compiled-model snapshot with the canonical source-problem snapshot and a compiler manifest. The source snapshot is hashed using the same RFC 8785 / SHA-256 profile and must reproduce the certificate's `problem_hash`. The manifest binds the declared compiler identifier, version, compilation contract, entrypoint, and effective parameters into `compiled_model_hash`.
+
+Two statuses are deliberately separate:
+
+- `source_binding_status: hash_verified` means the serialized source snapshot hashes to the certificate's declared problem hash.
+- `compilation_correctness_status: not_verified` means the verifier has **not** established that the compiler correctly transformed that source into the supplied QUBO.
+
+The manifest is a content-bound declaration, not proof of executable identity, provenance, or compiler correctness. Likewise, `source_binding_status: hash_verified` is a consistency check against the certificate's declared digest, not an authenticated statement about who supplied the source. If an actor can replace the certificate and all of its hashes, these unkeyed digests do not provide authenticity; that requires a signature or another independently trusted digest. The existing independent energy replay still establishes the assignment's energy relative to the content-addressed QUBO snapshot. It does not establish that the QUBO is the semantically correct compilation of the source problem. A valid energy replay over a semantically incorrect model may therefore pass the energy property while compilation correctness remains explicitly unverified.
+
+Rust and Python validators enforce the v3 source hash, manifest structure, compiled-model hash, assignment binding, and energy replay contract. Neither implementation currently claims an independently verified source-to-QUBO compiler proof. The v2 schema remains supported for artifacts that do not carry source/compiler bindings.
