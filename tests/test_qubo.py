@@ -6,6 +6,7 @@ from noetheris.certificates import stable_problem_hash
 from noetheris.ir import StructuralSystem
 from noetheris.qubo import (
     CompiledProblem,
+    compile_invariant_search_to_qubo,
     compile_system,
     QuadraticTerm,
     QuboModel,
@@ -120,6 +121,52 @@ def test_structural_replay_artifact_marks_compiler_correctness_unverified(
     assert artifact["compiled_model_snapshot"]["compiler_manifest"] == (
         compiled.compiler_manifest
     )
+
+
+def test_invariant_compiler_rejects_negative_depth_before_path_enumeration() -> None:
+    system = StructuralSystem.from_dict({
+        "system_id": "cyclic-depth-boundary",
+        "version": "0.1.0",
+        "problem_type": "invariant",
+        "nodes": [{"id": "s", "kind": "state", "label": "S"}],
+        "edges": [{
+            "id": "loop",
+            "source": "s",
+            "target": "s",
+            "kind": "transition",
+            "cost": 1.0,
+        }],
+        "metadata": {},
+    })
+    with pytest.raises(ValueError, match="max_depth must be a non-negative integer"):
+        compile_invariant_search_to_qubo(system, max_depth=-1)
+
+
+def test_threshold_compiler_tau_two_current_energy_is_monotone_in_approver_count() -> None:
+    system = StructuralSystem.from_dict({
+        "system_id": "two-of-three",
+        "version": "0.1.0",
+        "problem_type": "threshold",
+        "nodes": [
+            {"id": name, "kind": "actor", "label": name}
+            for name in ("a", "b", "c")
+        ],
+        "edges": [],
+        "metadata": {"threshold": "2"},
+    })
+    compiled = compile_system(system, "threshold")
+    energies = []
+    for count in range(4):
+        assignment = {
+            "a": count >= 1,
+            "b": count >= 2,
+            "c": count >= 3,
+            "whitelist": False,
+            "time_window": False,
+        }
+        energies.append(compiled.model.evaluate(assignment))
+    assert energies == [200.0, 161.0, 82.0, -37.0]
+    assert all(right < left for left, right in zip(energies, energies[1:]))
 
 
 def test_qubo_energy_uses_deterministic_sorted_linear_term_order() -> None:
