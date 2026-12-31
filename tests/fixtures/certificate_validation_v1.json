@@ -71,13 +71,13 @@
       "objective_value": 2,
       "energy_breakdown": {
         "external_replay_artifact": {
-          "schema": "noetheris.external_solver_replay.v1",
+          "schema": "noetheris.external_solver_replay.v2",
           "candidate_id": "candidate:fixture-valid",
-          "status": "verified",
+          "status": "producer_verified",
           "problem_hash": "sha256:validation",
           "submitted_problem_hash": "sha256:validation",
-          "compiled_model_hash": "sha256:compiled",
-          "submitted_compiled_model_hash": "sha256:compiled",
+          "compiled_model_hash": "sha256:84e9cf4b31cdf6349763480ced18e9794e28e728f1dae2994e2aa90e320b8279",
+          "submitted_compiled_model_hash": "sha256:84e9cf4b31cdf6349763480ced18e9794e28e728f1dae2994e2aa90e320b8279",
           "assignment_domain": {
             "vartype": "BINARY",
             "expected_variables": [
@@ -110,11 +110,28 @@
             "embedding_status": "not_requested",
             "embedding": null
           },
-          "artifact_hash": "sha256:e6d46286356483c6fa9e1f336710ca2363b1253bcf89c699d4aaccb06133e6ad"
+          "artifact_hash": "sha256:7701542b42fc41b3414a7c6af6cfbf2fcc08cfc60770a58e8c4f82e9e85e9e98",
+          "compiled_model_snapshot": {
+            "problem_hash": "sha256:validation",
+            "problem_type": "unit",
+            "model": {
+              "variables": [
+                "x"
+              ],
+              "linear": {
+                "x": 2
+              },
+              "quadratic": [],
+              "constant": 0
+            },
+            "variable_metadata": {
+              "x": "unit"
+            }
+          }
         }
       },
       "input_file_hash": null,
-      "compiled_model_hash": "sha256:compiled",
+      "compiled_model_hash": "sha256:84e9cf4b31cdf6349763480ced18e9794e28e728f1dae2994e2aa90e320b8279",
       "residual_risk": null,
       "proof_obligations": [],
       "verification_status": "verified",
@@ -204,7 +221,7 @@
       "objective_value": 2,
       "energy_breakdown": {
         "external_replay_artifact": {
-          "schema": "noetheris.external_solver_replay.v1",
+          "schema": "noetheris.external_solver_replay.v2",
           "status": "verified",
           "energy_recomputed": true,
           "problem_hash": "sha256:validation",
@@ -240,8 +257,10 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact compiled model snapshot is malformed",
       "external_replay_artifact candidate id is malformed",
       "external_replay_artifact verification authority is not recognized",
       "external_replay_artifact solver boundary is malformed",
@@ -253,6 +272,7 @@
       "external_replay_artifact assignment is malformed",
       "external_replay_artifact replay energy is malformed",
       "external_replay_artifact replay tolerance is malformed",
+      "external_replay_artifact artifact hash mismatch",
       "declared verification status is inconsistent"
     ]
   },
@@ -284,7 +304,7 @@
       "objective_value": 2,
       "energy_breakdown": {
         "external_replay_artifact": {
-          "schema": "noetheris.external_solver_replay.v1",
+          "schema": "noetheris.external_solver_replay.v2",
           "status": "verified",
           "energy_recomputed": true,
           "problem_hash": "sha256:validation",
@@ -318,8 +338,10 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact compiled model snapshot is malformed",
       "external_replay_artifact candidate id is malformed",
       "external_replay_artifact verification authority is not recognized",
       "external_replay_artifact solver boundary is malformed",
@@ -362,7 +384,7 @@
       "objective_value": 2,
       "energy_breakdown": {
         "external_replay_artifact": {
-          "schema": "noetheris.external_solver_replay.v1",
+          "schema": "noetheris.external_solver_replay.v2",
           "status": "rejected",
           "energy_recomputed": false,
           "problem_hash": "sha256:validation",
@@ -401,10 +423,11 @@
     },
     "expected_status": "rejected",
     "expected_reasons": [
-      "external_replay_artifact evidence is not verified",
+      "external_replay_artifact evidence is not producer-verified",
       "external_replay_artifact energy was not recomputed",
       "external_replay_artifact problem hash mismatch",
       "external_replay_artifact compiled model hash mismatch",
+      "external_replay_artifact compiled model snapshot is malformed",
       "external_replay_artifact candidate id is malformed",
       "external_replay_artifact verification authority is not recognized",
       "external_replay_artifact solver boundary is malformed",

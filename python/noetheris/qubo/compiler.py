@@ -488,7 +488,25 @@ def external_solver_replay_artifact(
             )
         )
 
-    status = "verified" if not reasons else "rejected"
+    compiled_model_snapshot = _compiled_model_payload(
+        compiled.problem_hash,
+        compiled.problem_type,
+        compiled.model,
+        compiled.variable_metadata,
+    )
+    try:
+        snapshot_hash = stable_problem_hash(compiled_model_snapshot)
+    except (TypeError, ValueError, OverflowError):
+        snapshot_hash = None
+    if snapshot_hash != compiled.compiled_model_hash:
+        reasons.append(
+            _replay_reason(
+                "compiled_model_snapshot_hash_mismatch",
+                "compiled model snapshot does not match the declared compiled model hash",
+            )
+        )
+
+    status = "producer_verified" if not reasons else "rejected"
     candidate_evidence = {
         "problem_hash": supplied_problem_hash,
         "compiled_model_hash": supplied_compiled_hash,
@@ -504,7 +522,8 @@ def external_solver_replay_artifact(
         else raw_assignment
     )
     payload: dict[str, Any] = {
-        "schema": "noetheris.external_solver_replay.v1",
+        "schema": "noetheris.external_solver_replay.v2",
+        "compiled_model_snapshot": compiled_model_snapshot,
         "candidate_id": replay_candidate_id,
         "status": status,
         "problem_hash": compiled.problem_hash,
@@ -553,6 +572,21 @@ def compile_system(system: StructuralSystem, problem: str) -> CompiledProblem:
     raise ValueError(f"unsupported compile problem {problem}")
 
 
+def _compiled_model_payload(
+    problem_hash: str,
+    problem_type: str,
+    model: QuboModel,
+    metadata: Mapping[str, str],
+) -> dict[str, Any]:
+    """Return the exact content-addressed payload used for compiled_model_hash."""
+    return {
+        "problem_hash": problem_hash,
+        "problem_type": problem_type,
+        "model": model.to_dict(),
+        "variable_metadata": dict(sorted(metadata.items())),
+    }
+
+
 def _compiled(
     system: StructuralSystem,
     problem_type: str,
@@ -562,12 +596,9 @@ def _compiled(
 ) -> CompiledProblem:
     model.validate()
     problem_hash = system.canonical_hash()
-    compiled_payload = {
-        "problem_hash": problem_hash,
-        "problem_type": problem_type,
-        "model": model.to_dict(),
-        "variable_metadata": dict(sorted(metadata.items())),
-    }
+    compiled_payload = _compiled_model_payload(
+        problem_hash, problem_type, model, metadata
+    )
     return CompiledProblem(
         problem_type=problem_type,
         problem_hash=problem_hash,

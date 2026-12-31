@@ -42,13 +42,13 @@ The producer boundary is covered by parameterized tests for negative/non-finite/
 
 The replay-artifact producer validates its own inputs before emitting evidence: replay tolerances must be finite, non-negative numeric values; assignment variable names must be strings; binary values are booleans or integer 0/1 values (floating-point lookalikes are rejected); and reported energies must be finite binary64-representable JSON numbers. Invalid user-supplied tolerance arguments raise `ValueError`; malformed candidate data produces a rejected artifact with a stable rejection code. This input boundary is distinct from certificate-side validation, which independently checks the serialized artifact.
 
-When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v1` and satisfy the complete replay-evidence contract:
+When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v2` and satisfy the complete replay-evidence contract:
 
 - `candidate_id`, `solver_boundary`, and `verification_authority` must be non-empty strings; the authority must be `noetheris.local_replay`.
 - The artifact's problem and compiled-model hashes must equal their submitted counterparts. The problem hash must equal the certificate problem hash; the compiled-model hash must also equal the certificate value when one is present.
 - `assignment_domain` must declare `vartype: "BINARY"` and provide unique `expected_variables`, `provided_variables`, `missing_variables`, `unknown_variables`, and `invalid_value_variables` arrays. The expected and provided sets must match, and all three error arrays must be empty.
 - The assignment must be an object containing exactly the expected variables, with boolean values. Solver and embedding metadata must be objects.
-- The status must be `verified`, `energy_recomputed` must be true, and both structured `rejection_reasons` and textual `reasons` must be empty.
+- The producer status must be `producer_verified`, `energy_recomputed` must be true, and both structured `rejection_reasons` and textual `reasons` must be empty.
 - Reported, recomputed, and replay energies, the energy difference, and the replay tolerance must be finite numbers. The tolerance must be non-negative. Reported and recorded energies must agree with the recomputed energy within the minimum of the certificate and replay tolerances; the recorded difference must agree with reported minus recomputed energy.
 - The artifact hash must match the canonical hash of the evidence with the `artifact_hash` field omitted.
 
@@ -57,3 +57,18 @@ Any missing, malformed, inconsistent, or unsupported field rejects the certifica
 ## Formal Surface
 
 Lean models a simplified certificate-validity predicate, a replay-boundary acceptance predicate, and small true lemmas. The replay kernel states that an accepted candidate preserves reported/recomputed energy equality and hash identity under a declared context. The executable Python/Rust validators are the release enforcement path; Lean artifacts define reviewable kernels rather than whole-repository proofs.
+
+
+## Independent compiled-model replay (v2)
+
+External replay artifacts use `noetheris.external_solver_replay.v2`. Each artifact carries a canonical `compiled_model_snapshot` containing exactly the problem hash, problem type, QUBO model (variables, linear terms, quadratic terms, and constant), and variable metadata. This snapshot is the exact payload used to compute `compiled_model_hash`.
+
+Certificate-side validation requires the certificate's own `compiled_model_hash` to be present and equal to the artifact hash. It independently recomputes the snapshot's RFC 8785 / SHA-256 content hash, validates the model structure and assignment domain, and evaluates the QUBO energy from the serialized coefficients. The independently computed energy must agree with the producer-recorded replay energy within the minimum of the certificate and replay tolerances. A self-consistent artifact hash alone is not accepted as an energy proof.
+
+This establishes that the supplied assignment has the claimed energy under the content-addressed compiled-model snapshot. It does **not** establish that the compiler correctly derived that model from the original problem. That stronger compiler-correctness property requires independent recompilation, a verified compiler, or another separately trusted binding from the source problem to the compiled model. The `verification_authority` string is descriptive metadata, not a cryptographic attestation or trust anchor. Legacy v1 replay artifacts do not satisfy the v2 independent-replay contract and are rejected as verified evidence.
+
+
+The v2 artifact status is `producer_verified` when the producer has completed its local replay checks, and `rejected` otherwise. Certificate-side validation does not promote that producer status by trust: it recomputes the model hash and energy itself, and the certificate's `verification_status: verified` is derived only after those independent checks pass. The replay assignment is also checked against the certificate's selected variables and any boolean witness bindings, preventing a rehashed replacement candidate from silently substituting a different certificate witness.
+
+
+For an external replay artifact to be accepted, the certificate must provide a complete boolean assignment binding through either `selected_variables` or `witness_assignment`, over the compiled model's full variable domain. Partial or absent certificate-side bindings are rejected; any overlapping boolean witness fields must agree with the replay assignment.

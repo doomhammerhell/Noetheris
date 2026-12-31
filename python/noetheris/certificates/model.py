@@ -520,6 +520,156 @@ def certificate_fingerprint(certificate: EnergyCertificate | Mapping[str, Any]) 
     return stable_problem_hash(cert.to_dict())
 
 
+def _validate_compiled_model_snapshot(
+    evidence: RuntimeMapping[str, Any],
+    cert: EnergyCertificate,
+    key: str,
+    reasons: list[str],
+    tolerance: float,
+) -> None:
+    snapshot = evidence.get("compiled_model_snapshot")
+    if not isinstance(snapshot, RuntimeMapping):
+        reasons.append(f"{key} compiled model snapshot is malformed")
+        return
+    required_snapshot_fields = {
+        "problem_hash", "problem_type", "model", "variable_metadata"
+    }
+    if set(snapshot) != required_snapshot_fields:
+        reasons.append(f"{key} compiled model snapshot is malformed")
+        return
+    if (
+        snapshot.get("problem_hash") != cert.problem_hash
+        or snapshot.get("problem_hash") != evidence.get("problem_hash")
+        or not isinstance(snapshot.get("problem_type"), str)
+        or not snapshot.get("problem_type")
+    ):
+        reasons.append(f"{key} compiled model snapshot problem binding mismatch")
+        return
+    try:
+        snapshot_hash = stable_problem_hash(dict(snapshot))
+    except (TypeError, ValueError, OverflowError):
+        reasons.append(f"{key} compiled model snapshot is not canonical")
+        return
+    if snapshot_hash != evidence.get("compiled_model_hash"):
+        reasons.append(f"{key} compiled model snapshot hash mismatch")
+        return
+
+    model = snapshot.get("model")
+    metadata = snapshot.get("variable_metadata")
+    if not isinstance(model, RuntimeMapping) or set(model) != {
+        "variables", "linear", "quadratic", "constant"
+    }:
+        reasons.append(f"{key} compiled model snapshot model is malformed")
+        return
+    variables = model.get("variables")
+    linear = model.get("linear")
+    quadratic = model.get("quadratic")
+    constant = model.get("constant")
+    if (
+        not isinstance(variables, list)
+        or any(not isinstance(name, str) or not name for name in variables)
+        or len(set(variables)) != len(variables)
+        or not isinstance(linear, RuntimeMapping)
+        or not isinstance(quadratic, list)
+        or isinstance(constant, bool)
+        or not isinstance(constant, (int, float))
+        or not math.isfinite(float(constant))
+        or not isinstance(metadata, RuntimeMapping)
+        or set(metadata) != set(variables)
+        or any(not isinstance(value, str) for value in metadata.values())
+    ):
+        reasons.append(f"{key} compiled model snapshot model is malformed")
+        return
+    variable_set = set(variables)
+    linear_terms: dict[str, float] = {}
+    for name, coefficient in linear.items():
+        if (
+            not isinstance(name, str)
+            or name not in variable_set
+            or isinstance(coefficient, bool)
+            or not isinstance(coefficient, (int, float))
+            or not math.isfinite(float(coefficient))
+        ):
+            reasons.append(f"{key} compiled model snapshot model is malformed")
+            return
+        linear_terms[name] = float(coefficient)
+
+    quadratic_terms: list[tuple[str, str, float]] = []
+    for term in quadratic:
+        if not isinstance(term, RuntimeMapping) or set(term) != {
+            "left", "right", "coefficient"
+        }:
+            reasons.append(f"{key} compiled model snapshot model is malformed")
+            return
+        left, right, coefficient = (
+            term.get("left"), term.get("right"), term.get("coefficient")
+        )
+        if (
+            not isinstance(left, str)
+            or left not in variable_set
+            or not isinstance(right, str)
+            or right not in variable_set
+            or isinstance(coefficient, bool)
+            or not isinstance(coefficient, (int, float))
+            or not math.isfinite(float(coefficient))
+        ):
+            reasons.append(f"{key} compiled model snapshot model is malformed")
+            return
+        quadratic_terms.append((left, right, float(coefficient)))
+
+    assignment = evidence.get("assignment")
+    if not isinstance(assignment, RuntimeMapping) or set(assignment) != variable_set:
+        return
+    if any(not isinstance(value, bool) for value in assignment.values()):
+        return
+    selected_binding_complete = (
+        set(cert.selected_variables) == variable_set
+        and all(isinstance(value, bool) for value in cert.selected_variables.values())
+    )
+    witness_binding_complete = (
+        isinstance(cert.witness_assignment, RuntimeMapping)
+        and set(cert.witness_assignment) == variable_set
+        and all(isinstance(value, bool) for value in cert.witness_assignment.values())
+    )
+    if not selected_binding_complete and not witness_binding_complete:
+        reasons.append(f"{key} certificate witness assignment is incomplete")
+    certificate_bindings = (cert.selected_variables, cert.witness_assignment)
+    for binding in certificate_bindings:
+        if any(
+            isinstance(expected, bool)
+            and (name not in assignment or assignment[name] is not expected)
+            for name, expected in binding.items()
+        ):
+            reasons.append(f"{key} assignment does not match certificate witness")
+            break
+
+    independent_energy = float(constant)
+    for name in sorted(linear_terms):
+        if assignment[name]:
+            independent_energy += linear_terms[name]
+    for left, right, coefficient in quadratic_terms:
+        if assignment[left] and assignment[right]:
+            independent_energy += coefficient
+    if not math.isfinite(independent_energy):
+        reasons.append(f"{key} independently recomputed model energy is not finite")
+        return
+
+    recorded = evidence.get("recomputed_energy")
+    replay_tolerance = evidence.get("tolerance")
+    if (
+        isinstance(recorded, bool)
+        or not isinstance(recorded, (int, float))
+        or not math.isfinite(float(recorded))
+        or isinstance(replay_tolerance, bool)
+        or not isinstance(replay_tolerance, (int, float))
+        or not math.isfinite(float(replay_tolerance))
+        or float(replay_tolerance) < 0
+    ):
+        return
+    if abs(independent_energy - float(recorded)) > min(tolerance, float(replay_tolerance)):
+        reasons.append(f"{key} compiled model replay energy mismatch")
+
+
 def _validate_external_replay_evidence(
     cert: EnergyCertificate,
     reasons: list[str],
@@ -537,10 +687,10 @@ def _validate_external_replay_evidence(
         if not isinstance(evidence, RuntimeMapping):
             reasons.append(f"{key} evidence is malformed")
             continue
-        if evidence.get("schema") != "noetheris.external_solver_replay.v1":
+        if evidence.get("schema") != "noetheris.external_solver_replay.v2":
             reasons.append(f"{key} schema is not recognized")
-        if evidence.get("status") != "verified":
-            reasons.append(f"{key} evidence is not verified")
+        if evidence.get("status") != "producer_verified":
+            reasons.append(f"{key} evidence is not producer-verified")
         if evidence.get("energy_recomputed") is not True:
             reasons.append(f"{key} energy was not recomputed")
         if evidence.get("problem_hash") != cert.problem_hash:
@@ -553,12 +703,11 @@ def _validate_external_replay_evidence(
             not isinstance(compiled_model_hash, str)
             or not compiled_model_hash
             or evidence.get("submitted_compiled_model_hash") != compiled_model_hash
-            or (
-                cert.compiled_model_hash is not None
-                and compiled_model_hash != cert.compiled_model_hash
-            )
+            or cert.compiled_model_hash != compiled_model_hash
         ):
             reasons.append(f"{key} compiled model hash mismatch")
+
+        _validate_compiled_model_snapshot(evidence, cert, key, reasons, tolerance)
 
         candidate_id = evidence.get("candidate_id")
         if not isinstance(candidate_id, str) or not candidate_id:

@@ -29,7 +29,7 @@ def test_dwave_ocean_exchange_example_replays_locally() -> None:
     payload = _run_example("dwave_ocean_exchange.py")
     assert payload["credential_required"] is False
     assert payload["exchange"]["format"] == "noetheris.qubo.exchange.v1"
-    assert payload["replay"]["status"] == "verified"
+    assert payload["replay"]["status"] == "producer_verified"
     assert payload["replay"]["energy_recomputed"] is True
     assert payload["local_solution"]["energy"] == payload["replay"]["energy"]
     ocean_report = payload["ocean_bqm_report"]
@@ -54,7 +54,7 @@ def test_external_solver_replay_example_has_accept_and_reject_evidence() -> None
     payload = _run_example("external_solver_replay.py")
     assert payload["credential_required"] is False
     assert payload["verification_authority"] == "noetheris.local_replay"
-    assert payload["accepted_candidate"]["status"] == "verified"
+    assert payload["accepted_candidate"]["status"] == "producer_verified"
     assert payload["accepted_candidate"]["artifact_hash"].startswith("sha256:")
     rejected = {item["case"]: item for item in payload["rejected_candidates"]}
     assert "problem_hash_mismatch" in rejected["problem_hash_mismatch"]["reason_codes"]
