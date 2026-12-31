@@ -201,12 +201,18 @@ fn validate_compiled_model_snapshot(
             reasons.push(format!("{key} compiler manifest is malformed"));
             return;
         }
-        if evidence.get("source_binding_status").and_then(Value::as_str)
+        if evidence
+            .get("source_binding_status")
+            .and_then(Value::as_str)
             != Some("hash_verified")
-            || evidence.get("compilation_correctness_status").and_then(Value::as_str)
+            || evidence
+                .get("compilation_correctness_status")
+                .and_then(Value::as_str)
                 != Some("not_verified")
         {
-            reasons.push(format!("{key} source-to-model verification status is malformed"));
+            reasons.push(format!(
+                "{key} source-to-model verification status is malformed"
+            ));
             return;
         }
     }
