@@ -6,6 +6,7 @@ from noetheris.certificates import stable_problem_hash
 from noetheris.ir import StructuralSystem
 from noetheris.qubo import (
     CompiledProblem,
+    compile_invariant_search_to_qubo,
     compile_system,
     QuadraticTerm,
     QuboModel,
@@ -138,9 +139,7 @@ def test_invariant_compiler_rejects_negative_depth_before_path_enumeration() -> 
         "metadata": {},
     })
     with pytest.raises(ValueError, match="max_depth must be a non-negative integer"):
-        compile_system(system, "invariant") if False else __import__(
-            "noetheris.qubo.compiler", fromlist=["compile_invariant_search_to_qubo"]
-        ).compile_invariant_search_to_qubo(system, max_depth=-1)
+        compile_invariant_search_to_qubo(system, max_depth=-1)
 
 
 def test_threshold_compiler_tau_two_current_energy_is_monotone_in_approver_count() -> None:
