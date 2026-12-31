@@ -76,8 +76,8 @@ Let `k` be the number of selected actor variables and `tau_eff = max(1, tau)`, w
 
 ```text
 E(k, w, t) = 200
-           + k * (1 - 80/tau')
-           - (80/tau') * choose(k, 2)
+           + k * (1 - 80/tau_eff)
+           - (80/tau_eff) * choose(k, 2)
            - 70*w
            - 50*t
 ```
@@ -85,10 +85,10 @@ E(k, w, t) = 200
 The one-step change in energy from selecting one additional approver is:
 
 ```text
-E(k+1, w, t) - E(k, w, t) = 1 - 80*(k+1)/tau'
+E(k+1, w, t) - E(k, w, t) = 1 - 80*(k+1)/tau_eff
 ```
 
-For (	au=2), the approver-only energies for (k=0,1,2,3) are (200,161,82,-37). Every additional approver lowers energy. The whitelist and time-window variables independently lower energy when set to true, by 69 and 49 respectively.
+For `tau = 2`, the approver-only energies for `k = 0,1,2,3` are `200, 161, 82, -37`. Every additional approver lowers energy.
 
 The implementation therefore rewards additional approvals for the common two-of-three case; it does not establish the Boolean predicate `sum(approvals) >= threshold` as a feasibility condition. The separate `threshold_wallet_policy.json` BooleanOracle example does implement that predicate, but it is not the same compiler path and does not prove the QUBO encoding.
 
