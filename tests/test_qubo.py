@@ -22,6 +22,19 @@ def _compiled_hash(problem_hash: str, model: QuboModel, metadata: dict[str, str]
     })
 
 
+def test_qubo_energy_uses_deterministic_sorted_linear_term_order() -> None:
+    model = QuboModel(
+        variables=["z", "a", "b"],
+        linear={"z": 1.0, "a": 1e16, "b": -1e16},
+        constant=0.25,
+    )
+    assignment = {"z": True, "a": True, "b": True}
+    expected = 0.25
+    for variable in sorted(model.linear):
+        expected += model.linear[variable]
+    assert model.evaluate(assignment) == expected
+
+
 def test_qubo_construction_and_solution() -> None:
     model = QuboModel(
         variables=["x", "y"],

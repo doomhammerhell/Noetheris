@@ -953,6 +953,37 @@ mod tests {
     }
 
     #[test]
+    fn rejects_rehashed_replay_energy_tampering() {
+        let mut certificate = certificate(
+            vec![EnergyTerm::new("path", 1.0, 2.0)],
+            2.0,
+            VerificationStatus::Verified,
+        );
+        certificate.selected_variables.insert("x".to_string(), true);
+        add_valid_replay_evidence(&mut certificate);
+        let evidence = certificate
+            .energy_breakdown
+            .get_mut("external_replay_artifact")
+            .unwrap();
+        evidence["reported_energy"] = json!(0.0);
+        evidence["recomputed_energy"] = json!(0.0);
+        evidence["energy"] = json!(0.0);
+        evidence["energy_difference"] = json!(0.0);
+        let mut canonical_evidence = evidence.clone();
+        canonical_evidence
+            .as_object_mut()
+            .unwrap()
+            .remove("artifact_hash");
+        evidence["artifact_hash"] = json!(stable_problem_hash(&canonical_evidence).unwrap());
+
+        let validation = validate_certificate(&certificate, None).unwrap();
+        assert_eq!(validation.status, VerificationStatus::Rejected);
+        assert!(validation.reasons.contains(
+            &"external_replay_artifact compiled model replay energy mismatch".to_string()
+        ));
+    }
+
+    #[test]
     fn rejects_unsupported_certificate_schema_and_seed() {
         let mut certificate = certificate(
             vec![EnergyTerm::new("path", 1.0, 2.0)],

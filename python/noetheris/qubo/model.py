@@ -125,7 +125,8 @@ class QuboModel:
         if unknown:
             raise ValueError(f"assignment contains unknown variables: {', '.join(unknown)}")
         energy = self.constant
-        for variable, coefficient in self.linear.items():
+        # Match the canonical compiled-model replay order across runtimes.
+        for variable, coefficient in sorted(self.linear.items()):
             if assignment[variable]:
                 energy += coefficient
         for term in self.quadratic:
