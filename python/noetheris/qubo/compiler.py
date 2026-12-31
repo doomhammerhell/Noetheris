@@ -42,6 +42,8 @@ class CompiledProblem:
     constraints: tuple[str, ...] = ()
     objective_components: tuple[str, ...] = ()
     reverse_map: Mapping[str, Any] = field(default_factory=dict)
+    source_problem_snapshot: Mapping[str, Any] | None = None
+    compiler_manifest: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +55,16 @@ class CompiledProblem:
             "constraints": list(self.constraints),
             "objective_components": list(self.objective_components),
             "reverse_map": _jsonable(self.reverse_map),
+            **(
+                {"source_problem_snapshot": _jsonable(self.source_problem_snapshot)}
+                if self.source_problem_snapshot is not None
+                else {}
+            ),
+            **(
+                {"compiler_manifest": _jsonable(self.compiler_manifest)}
+                if self.compiler_manifest is not None
+                else {}
+            ),
         }
 
     @classmethod
@@ -84,6 +96,8 @@ class CompiledProblem:
                 str(item) for item in value.get("objective_components", ())
             ),
             reverse_map=value.get("reverse_map", {}),
+            source_problem_snapshot=value.get("source_problem_snapshot"),
+            compiler_manifest=value.get("compiler_manifest"),
         )
 
 
@@ -91,7 +105,7 @@ def compile_invariant_search_to_qubo(
     system: StructuralSystem, *, max_depth: int | None = None
 ) -> CompiledProblem:
     system.validate()
-    depth = max_depth or int(system.metadata.get("max_depth", "3"))
+    depth = max_depth if max_depth is not None else int(system.metadata.get("max_depth", "3"))
     initial = _initial_state(system)
     forbidden = {
         node
@@ -116,7 +130,17 @@ def compile_invariant_search_to_qubo(
         reverse_map[variable] = path
         metadata[variable] = f"bounded path {' -> '.join(states)}"
     model = QuboModel.exactly_one_choice(variable_costs, penalty=100.0)
-    return _compiled(system, "invariant", model, metadata, reverse_map)
+    return _compiled(
+        system,
+        "invariant",
+        model,
+        metadata,
+        reverse_map,
+        compiler_manifest=_compiler_manifest(
+            "compile_invariant_search_to_qubo",
+            {"max_depth": depth, "exactly_one_penalty": 100.0, "adversarial_cost": 3.0},
+        ),
+    )
 
 
 def compile_pqc_migration_to_qubo(system: StructuralSystem) -> CompiledProblem:
@@ -166,7 +190,24 @@ def compile_pqc_migration_to_qubo(system: StructuralSystem) -> CompiledProblem:
         if node.kind == "asset"
     )
     model = QuboModel(variables=variables, linear=linear, quadratic=quadratic, constant=constant)
-    return _compiled(system, "migration", model, metadata, reverse_map)
+    return _compiled(
+        system,
+        "migration",
+        model,
+        metadata,
+        reverse_map,
+        compiler_manifest=_compiler_manifest(
+            "compile_pqc_migration_to_qubo",
+            {
+                "risk_scale": 10.0,
+                "harvest_now_decrypt_later_multiplier": 1.25,
+                "downtime_scale": 1.5,
+                "compliance_reward": 80.0,
+                "mutual_exclusion_penalty": 500.0,
+                "dependency_adjustment": 90.0,
+            },
+        ),
+    )
 
 
 def compile_threshold_policy_to_qubo(system: StructuralSystem) -> CompiledProblem:
@@ -188,7 +229,22 @@ def compile_threshold_policy_to_qubo(system: StructuralSystem) -> CompiledProble
     model = QuboModel(variables=variables, linear=linear, quadratic=quadratic, constant=penalty + 120.0)
     metadata = {variable: f"policy witness variable {variable}" for variable in variables}
     reverse_map = {variable: {"kind": "policy_variable"} for variable in variables}
-    return _compiled(system, "threshold", model, metadata, reverse_map)
+    return _compiled(
+        system,
+        "threshold",
+        model,
+        metadata,
+        reverse_map,
+        compiler_manifest=_compiler_manifest(
+            "compile_threshold_policy_to_qubo",
+            {
+                "threshold": threshold,
+                "approval_penalty": penalty,
+                "whitelist_reward": 70.0,
+                "time_window_reward": 50.0,
+            },
+        ),
+    )
 
 
 def solve_exact(compiled: CompiledProblem, *, max_variables: int = 24) -> QuboSolution:
@@ -493,6 +549,8 @@ def external_solver_replay_artifact(
         compiled.problem_type,
         compiled.model,
         compiled.variable_metadata,
+        source_problem_snapshot=compiled.source_problem_snapshot,
+        compiler_manifest=compiled.compiler_manifest,
     )
     try:
         snapshot_hash = stable_problem_hash(compiled_model_snapshot)
@@ -522,8 +580,22 @@ def external_solver_replay_artifact(
         else raw_assignment
     )
     payload: dict[str, Any] = {
-        "schema": "noetheris.external_solver_replay.v2",
+        "schema": (
+            "noetheris.external_solver_replay.v3"
+            if compiled.source_problem_snapshot is not None
+            and compiled.compiler_manifest is not None
+            else "noetheris.external_solver_replay.v2"
+        ),
         "compiled_model_snapshot": compiled_model_snapshot,
+        **(
+            {
+                "source_binding_status": "hash_verified",
+                "compilation_correctness_status": "not_verified",
+            }
+            if compiled.source_problem_snapshot is not None
+            and compiled.compiler_manifest is not None
+            else {}
+        ),
         "candidate_id": replay_candidate_id,
         "status": status,
         "problem_hash": compiled.problem_hash,
@@ -572,19 +644,40 @@ def compile_system(system: StructuralSystem, problem: str) -> CompiledProblem:
     raise ValueError(f"unsupported compile problem {problem}")
 
 
+def _compiler_manifest(
+    entrypoint: str, parameters: Mapping[str, Any]
+) -> dict[str, Any]:
+    return {
+        "compiler_id": "noetheris.python.structural_qubo",
+        "compiler_version": "0.1.0",
+        "contract": "noetheris.structural_to_qubo.v1",
+        "entrypoint": entrypoint,
+        "parameters": dict(parameters),
+    }
+
+
 def _compiled_model_payload(
     problem_hash: str,
     problem_type: str,
     model: QuboModel,
     metadata: Mapping[str, str],
+    *,
+    source_problem_snapshot: Mapping[str, Any] | None = None,
+    compiler_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the exact content-addressed payload used for compiled_model_hash."""
-    return {
+    payload = {
         "problem_hash": problem_hash,
         "problem_type": problem_type,
         "model": model.to_dict(),
         "variable_metadata": dict(sorted(metadata.items())),
     }
+    if source_problem_snapshot is not None or compiler_manifest is not None:
+        if source_problem_snapshot is None or compiler_manifest is None:
+            raise ValueError("source snapshot and compiler manifest must be supplied together")
+        payload["source_problem_snapshot"] = _jsonable(source_problem_snapshot)
+        payload["compiler_manifest"] = _jsonable(compiler_manifest)
+    return payload
 
 
 def _compiled(
@@ -593,11 +686,21 @@ def _compiled(
     model: QuboModel,
     metadata: Mapping[str, str],
     reverse_map: Mapping[str, Any],
+    *,
+    compiler_manifest: Mapping[str, Any],
 ) -> CompiledProblem:
     model.validate()
-    problem_hash = system.canonical_hash()
+    source_problem_snapshot = system.to_dict()
+    problem_hash = stable_problem_hash(source_problem_snapshot)
+    if problem_hash != system.canonical_hash():
+        raise ValueError("source problem snapshot does not match canonical problem hash")
     compiled_payload = _compiled_model_payload(
-        problem_hash, problem_type, model, metadata
+        problem_hash,
+        problem_type,
+        model,
+        metadata,
+        source_problem_snapshot=source_problem_snapshot,
+        compiler_manifest=compiler_manifest,
     )
     return CompiledProblem(
         problem_type=problem_type,
@@ -608,6 +711,8 @@ def _compiled(
         constraints=tuple(constraint.constraint_id for constraint in system.constraints),
         objective_components=tuple(objective.objective_id for objective in system.objectives),
         reverse_map=reverse_map,
+        source_problem_snapshot=source_problem_snapshot,
+        compiler_manifest=compiler_manifest,
     )
 
 
