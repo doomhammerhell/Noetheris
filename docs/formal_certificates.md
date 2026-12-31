@@ -42,7 +42,7 @@ The producer boundary is covered by parameterized tests for negative/non-finite/
 
 The replay-artifact producer validates its own inputs before emitting evidence: replay tolerances must be finite, non-negative numeric values; assignment variable names must be strings; binary values are booleans or integer 0/1 values (floating-point lookalikes are rejected); and reported energies must be finite binary64-representable JSON numbers. Invalid user-supplied tolerance arguments raise `ValueError`; malformed candidate data produces a rejected artifact with a stable rejection code. This input boundary is distinct from certificate-side validation, which independently checks the serialized artifact.
 
-When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v2` and satisfy the complete replay-evidence contract:
+When a certificate includes `external_replay_artifact`, `external_replay`, `external_sample_replay`, or `external_solver_replay` in `energy_breakdown`, that artifact must use schema `noetheris.external_solver_replay.v2` or `noetheris.external_solver_replay.v3` and satisfy the complete replay-evidence contract:
 
 - `candidate_id`, `solver_boundary`, and `verification_authority` must be non-empty strings; the authority must be `noetheris.local_replay`.
 - The artifact's problem and compiled-model hashes must equal their submitted counterparts. The problem hash must equal the certificate problem hash; the compiled-model hash must also equal the certificate value when one is present.
