@@ -300,7 +300,7 @@ def test_external_replay_artifact_records_explicit_rejection_codes() -> None:
     compiled = CompiledProblem(
         problem_type="unit",
         problem_hash="sha256:problem",
-        compiled_model_hash="sha256:compiled",
+        compiled_model_hash=_compiled_hash("sha256:problem", model, {"x": "unit", "y": "unit"}),
         model=model,
         variable_metadata={"x": "unit", "y": "unit"},
     )
