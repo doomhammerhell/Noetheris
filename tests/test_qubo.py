@@ -77,6 +77,31 @@ def test_structural_compiler_binds_canonical_source_and_manifest(problem_type: s
 
 
 @pytest.mark.parametrize("problem_type", ["invariant", "migration", "threshold"])
+def test_compiler_manifest_identity_and_parameters_are_content_bound() -> None:
+    compiled = compile_system(_source_system("threshold"), "threshold")
+    assert compiled.compiler_manifest is not None
+    base_payload = {
+        "problem_hash": compiled.problem_hash,
+        "problem_type": compiled.problem_type,
+        "model": compiled.model.to_dict(),
+        "variable_metadata": dict(sorted(compiled.variable_metadata.items())),
+        "source_problem_snapshot": compiled.source_problem_snapshot,
+        "compiler_manifest": compiled.compiler_manifest,
+    }
+    base_hash = stable_problem_hash(base_payload)
+    changed_identity = dict(compiled.compiler_manifest)
+    changed_identity["compiler_version"] = "0.1.1"
+    identity_payload = {**base_payload, "compiler_manifest": changed_identity}
+    assert stable_problem_hash(identity_payload) != base_hash
+    changed_parameters = dict(compiled.compiler_manifest)
+    changed_parameters["parameters"] = {
+        **compiled.compiler_manifest["parameters"],
+        "approval_penalty": 81.0,
+    }
+    parameter_payload = {**base_payload, "compiler_manifest": changed_parameters}
+    assert stable_problem_hash(parameter_payload) != base_hash
+
+
 def test_structural_replay_artifact_marks_compiler_correctness_unverified(
     problem_type: str,
 ) -> None:
