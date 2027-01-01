@@ -72,27 +72,25 @@ The compiler currently does not require any candidate to be selected for an asse
 
 ## 3. Threshold policy
 
-Let `k` be the number of selected actor variables and `tau_eff = max(1, tau)`, where `tau` is read from source metadata. The current coefficients give:
+Let `k` be the number of selected actor variables and `tau_eff = max(1, tau)`, where `tau` is read from source metadata. The implementation initializes all linear coefficients to 1.0, subtracts `80/tau_eff` from each actor, adds `-80/tau_eff` for each actor pair, and subtracts 70 and 50 from the whitelist and time-window coefficients. Consequently the actual energy is:
 
 ```text
-E(k, w, t) = 200
-           + k * (1 - 80/tau_eff)
-           - (80/tau_eff) * choose(k, 2)
-           - 70*w
-           - 50*t
+E(k,w,t) = 200
+         + k * (1 - 80/tau_eff)
+         - (80/tau_eff) * choose(k, 2)
+         - 69*w
+         - 49*t
 ```
 
-The one-step change in energy from selecting one additional approver is:
+The policy-variable coefficients are -69 and -49, not -70 and -50, because their initial +1 linear terms remain in the model.
+
+The one-step change in actor energy is:
 
 ```text
-E(k+1, w, t) - E(k, w, t) = 1 - 80*(k+1)/tau_eff
+E(k+1,w,t) - E(k,w,t) = 1 - 80*(k+1)/tau_eff
 ```
 
-For `tau = 2`, the approver-only energies for `k = 0,1,2,3` are `200, 161, 82, -37`. Every additional approver lowers energy.
-
-The implementation therefore rewards additional approvals for the common two-of-three case; it does not establish the Boolean predicate `sum(approvals) >= threshold` as a feasibility condition. The separate `threshold_wallet_policy.json` BooleanOracle example does implement that predicate, but it is not the same compiler path and does not prove the QUBO encoding.
-
-This is an unresolved semantic discrepancy. Do not describe the current QUBO as a proven threshold gate until the source-level policy objective is specified and the coefficients are corrected or the intended objective is documented and proved.
+For `tau = 2`, the actor-only energies for `k = 0,1,2,3` are `200, 161, 82, -37`. Every additional approver lowers energy. The implementation therefore rewards additional approvals for the common two-of-three case; it does not establish the Boolean predicate `sum(approvals) >= threshold` as a feasibility condition. Whitelist and time-window variables are independent rewards, not hard constraints. The compiler also ignores the declared constraints, invariants, objectives, approval edges, and related metadata. See [the threshold source contract and compiler gap](threshold_policy_semantics.md) for the formal predicate, corrected arithmetic, and unresolved objective semantics.
 
 ## 4. Numeric and proof boundary
 

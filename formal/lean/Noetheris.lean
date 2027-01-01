@@ -5,5 +5,6 @@ import Noetheris.IsingEnergy
 import Noetheris.StructuralIR
 import Noetheris.QuboEnergy
 import Noetheris.MigrationPolicy
+import Noetheris.ThresholdPolicy
 import Noetheris.CircuitOracle
 import Noetheris.ReplayBoundary
