@@ -18,7 +18,18 @@ theorem threshold_satisfied_iff_slack
     (approvals threshold : Nat) :
     ThresholdSatisfied approvals threshold ↔
       HasThresholdSlack approvals threshold := by
-  exact Nat.le_iff_exists_add
+  unfold ThresholdSatisfied HasThresholdSlack
+  induction approvals with
+  | zero =>
+      intro threshold
+      cases threshold <;> simp
+  | succ approvals ih =>
+      intro threshold
+      cases threshold with
+      | zero =>
+          simp
+      | succ threshold =>
+          simpa [Nat.succ_add] using (ih threshold)
 
 /-- The custody example requires all three authorization conditions. -/
 def ThresholdPolicyAuthorized
