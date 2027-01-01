@@ -21,7 +21,17 @@ theorem threshold_satisfied_iff_slack
   unfold ThresholdSatisfied HasThresholdSlack
   induction approvals generalizing threshold with
   | zero =>
-      cases threshold <;> simp
+      cases threshold with
+      | zero =>
+          simp
+      | succ threshold =>
+          constructor
+          · intro h
+            simp at h
+          · rintro ⟨slack, h⟩
+            have impossible : 0 = Nat.succ (threshold + slack) := by
+              simpa [Nat.succ_add] using h
+            exact Nat.noConfusion impossible
   | succ approvals ih =>
       cases threshold with
       | zero =>
