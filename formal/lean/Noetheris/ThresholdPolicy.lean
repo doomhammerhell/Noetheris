@@ -19,12 +19,10 @@ theorem threshold_satisfied_iff_slack
     ThresholdSatisfied approvals threshold ↔
       HasThresholdSlack approvals threshold := by
   unfold ThresholdSatisfied HasThresholdSlack
-  induction approvals with
+  induction approvals generalizing threshold with
   | zero =>
-      intro threshold
       cases threshold <;> simp
   | succ approvals ih =>
-      intro threshold
       cases threshold with
       | zero =>
           simp
