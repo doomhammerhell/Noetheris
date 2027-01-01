@@ -165,3 +165,33 @@ def test_legacy_migration_candidate_defaults_are_preserved() -> None:
     serialized = system.to_dict()["nodes"][0]["migration_candidates"][0]
     assert serialized["compliance_satisfies"] is False
     assert serialized["incompatible_with"] == []
+
+
+def test_threshold_compiler_matches_audited_energy_projection() -> None:
+    system = StructuralSystem.from_json_file(
+        ROOT / "examples" / "structural_ir" / "threshold_policy_ir.json"
+    )
+    compiled = compile_threshold_policy_to_qubo(system)
+    approvers = [node.node_id for node in system.nodes if node.kind == "actor"]
+
+    assert set(compiled.model.variables) == set(approvers) | {
+        "whitelist",
+        "time_window",
+    }
+
+    # Exhaust all 2^(3+2) assignments against the independently written
+    # closed-form projection documented in docs/threshold_policy_semantics.md.
+    for mask in range(1 << len(compiled.model.variables)):
+        assignment = {
+            variable: bool((mask >> index) & 1)
+            for index, variable in enumerate(compiled.model.variables)
+        }
+        approval_count = sum(assignment[actor] for actor in approvers)
+        expected = (
+            200.0
+            + approval_count * (1.0 - 80.0 / 2.0)
+            - (80.0 / 2.0) * approval_count * (approval_count - 1) / 2.0
+            - 69.0 * assignment["whitelist"]
+            - 49.0 * assignment["time_window"]
+        )
+        assert compiled.model.evaluate(assignment) == expected
